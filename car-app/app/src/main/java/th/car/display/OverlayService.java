@@ -101,7 +101,7 @@ public class OverlayService extends Service {
     private TextView mapNote;
     private android.os.Messenger mapOut;
     private boolean mapBound, mapSeen, mapGaveUp;
-    private float mapTopPlain, mapTopNote, mapTopSent = -1;
+    private float mapTopPlain, mapTopSent = -1;
 
     // how bright the display is: chosen with the sun key, and darker by itself when the head unit dims for the headlights
     private static final float[] GLOW = {1f, 0.75f, 0.5f, 0.3f, 0.15f};
@@ -405,48 +405,48 @@ public class OverlayService extends Service {
         final float u = unit, W = screenW, H = screenH;
         final int[] t = theme();
         float column = W * 0.40f;                                   // width of the settings sheet
-        float leftW = W * 0.365f, right = leftW + u * 1.5f;         // left: speed, music, co-pilot. right: a thin line for the time, then the map
+        float leftW = W * 0.365f, right = leftW + u * 1.5f;         // left: time, speed, music, co-pilot. right: the map, top to bottom
+        float cardL = u * 2.5f, cardW = leftW - cardL;
         final RectF hole = new RectF(-200, -200, -100, -100);       // no camera window on the dashboard: the camera key opens the full picture
-        mapTopPlain = u * 11;
-        mapTopNote = u * 27;
+        mapTopPlain = u * 3;
         mapAt = new RectF(right, mapTopPlain, W - u * 2.5f, H - u * 3);
         dash = new Surface(this, hole, u * 3, t);
 
-        gauge = new GaugeView(this, t);
-        gauge.setLimit(limit);
-        place(dash, gauge, (leftW - u * 47) / 2f + u, u, u * 47, u * 47);
-
-        // above the map: the time and date on one line; the co-pilot's words take this place, and push the map down, while it has something to say
+        // top of the left column: the time and date on one line, with the brightness key at its end
         LinearLayout when = new LinearLayout(this);
         when.setGravity(Gravity.BOTTOM);
-        clockD = text("--:--", 6.2f, INK, true);
+        clockD = text("--:--", 6f, INK, true);
         clockD.setIncludeFontPadding(false);
         when.addView(clockD);
-        dateD = text("", 3.3f, INK_DIM, false);
-        dateD.setPadding(unit * 3, 0, 0, Math.round(u * 0.7f));
+        dateD = text("", 2.9f, INK_DIM, false);
+        dateD.setSingleLine(true);
+        dateD.setPadding(unit * 2, 0, 0, Math.round(u * 0.7f));
         when.addView(dateD);
-        place(dash, when, right + u, u * 2, W - u * 20 - right, u * 8);
-        noteD = text("", 2.8f, INK, false);
-        noteD.setMaxLines(5);
-        noteD.setEllipsize(TextUtils.TruncateAt.END);
-        noteD.setLineSpacing(0, 1.1f);
-        GradientDrawable bubble = round(0xF20A0F16, u * 2.5f);
-        bubble.setStroke(2, (t[0] & 0x00FFFFFF) | 0x99000000);
-        noteD.setBackground(bubble);
-        noteD.setPadding(unit * 2, unit, unit * 2, unit);
-        noteD.setVisibility(View.GONE);
-        noteD.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { note(null); } });
-        place(dash, noteD, right, u * 2, W - u * 2.5f - right, mapTopNote - u * 3.5f);
-
-        // top right corner: brightness. Each tap is one step darker, then back to full.
-        glowKey = text("", 2.8f, INK, true);
+        place(dash, when, cardL + u, u * 1.2f, cardW - u * 16, u * 7.5f);
+        glowKey = text("", 2.7f, INK, true);                          // each tap is one step darker, then back to full
         glowKey.setGravity(Gravity.CENTER);
         glowKey.setBackground(round(0x24FFFFFF, u * 2));
         glowKey.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             prefs.edit().putInt("glow", (prefs.getInt("glow", 0) + 1) % GLOW.length).apply();
             applyGlow();
         } });
-        place(dash, glowKey, W - u * 2.5f - u * 15, u * 2.5f, u * 15, u * 7);
+        place(dash, glowKey, cardL + cardW - u * 14, u * 1.8f, u * 14, u * 6.5f);
+
+        gauge = new GaugeView(this, t);
+        gauge.setLimit(limit);
+        place(dash, gauge, (leftW - u * 40) / 2f + u, u * 9.2f, u * 40, u * 40);
+
+        // a notice from the display itself (a problem, an address to type): shown over the dial for a short while. The co-pilot's answers are spoken, not shown.
+        noteD = text("", 2.8f, INK, false);
+        noteD.setMaxLines(9);
+        noteD.setEllipsize(TextUtils.TruncateAt.END);
+        noteD.setLineSpacing(0, 1.1f);
+        GradientDrawable bubble = round(0xF50A0F16, u * 2.5f);
+        bubble.setStroke(2, (t[0] & 0x00FFFFFF) | 0x99000000);
+        noteD.setBackground(bubble);
+        noteD.setPadding(unit * 2, unit, unit * 2, unit);
+        noteD.setVisibility(View.GONE);
+        noteD.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { note(null); } });
 
         // the map's place: the map itself is a separate window laid over this, so these words show only until it arrives
         mapNote = text(mapGaveUp ? "แผนที่เปิดไม่ได้บนจอนี้\nส่วนแสดงเว็บของจอหยุดทำงานซ้ำ ๆ" : "กำลังเปิดแผนที่…", 3.2f, INK_DIM, false);
@@ -455,7 +455,7 @@ public class OverlayService extends Service {
         place(dash, mapNote, mapAt.left, mapAt.top, mapAt.width(), mapAt.height());
 
         // music from the phone
-        float cardL = u * 2.5f, cardW = leftW - cardL, musicTop = u * 49.5f, musicTall = u * 31.5f;
+        float musicTop = u * 49.5f, musicTall = u * 31.5f;
         LinearLayout music = new LinearLayout(this);
         music.setOrientation(LinearLayout.VERTICAL);
         music.setBackground(plate(u * 3.5f));
@@ -516,6 +516,8 @@ public class OverlayService extends Service {
         full.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { setCameraMode(true); } });
         place(dash, full, cardL + cardW - keyW, top, keyW, tall);
 
+        place(dash, noteD, cardL, u * 9.2f, cardW, u * 39.5f);
+
         // settings, over the left column when open
         settings = new LinearLayout(this);
         settings.setOrientation(LinearLayout.VERTICAL);
@@ -556,7 +558,7 @@ public class OverlayService extends Service {
         phoneKey = option(settings, new Runnable() { @Override public void run() {
             String address = KeyReceiver.localAddress();
             note(address == null ? "จอรถยังไม่ได้ต่อ Wi-Fi ต่อฮอตสปอตของมือถือก่อน"
-                    : "ส่งลิงก์แผนที่หรือคำถามจากมือถือ: เปิด Safari แล้วพิมพ์  " + address + ":" + PhoneAsk.PORT + "  รหัส " + prefs.getString("askCode", ""));
+                    : "ส่งลิงก์แผนที่หรือคำถามจากมือถือ: เปิด Safari แล้วพิมพ์  " + address + ":" + PhoneAsk.PORT + "  รหัส " + prefs.getString("askCode", ""), 90000);
             settings.setVisibility(View.GONE);
         } });
         pathKey = option(settings, new Runnable() { @Override public void run() { settings.setVisibility(View.GONE); prefs.edit().putBoolean("pathOn", true).apply(); setCameraMode(true); nudges.setVisibility(View.VISIBLE); } });
@@ -686,7 +688,7 @@ public class OverlayService extends Service {
             b.putFloat("shade", (1f - glow()) * 0.5f);
             toMap(MapService.CONFIG, b);
         }
-        float top = noteD.getVisibility() == View.VISIBLE ? mapTopNote : mapTopPlain;      // the co-pilot's words sit above the map and push it down
+        float top = mapTopPlain;
         if (want == mapSeen && (!want || top == mapTopSent)) return;
         mapSeen = want;
         mapTopSent = top;
@@ -862,16 +864,19 @@ public class OverlayService extends Service {
     }
 
     /** The co-pilot's words: in place of the clock on the dashboard, under the strip in camera mode. */
-    private void note(String line) {
+    private final Runnable noteOff = new Runnable() { @Override public void run() { note(null); } };
+
+    /** A notice from the display, over the dial on the dashboard and under the strip in camera view. It goes away by itself. */
+    private void note(String line) { note(line, 15000); }
+
+    private void note(String line, long stayMs) {
         boolean some = line != null && !line.isEmpty();
+        ui.removeCallbacks(noteOff);
         noteD.setText(some ? line : "");
         noteD.setVisibility(some ? View.VISIBLE : View.GONE);
-        clockD.setVisibility(some ? View.INVISIBLE : View.VISIBLE);
-        dateD.setVisibility(some ? View.INVISIBLE : View.VISIBLE);
-        if (glowKey != null) glowKey.setVisibility(some ? View.INVISIBLE : View.VISIBLE);      // the words need that corner
-        syncMap();
         noteC.setText(some ? line : "");
         noteC.setVisibility(some ? View.VISIBLE : View.GONE);
+        if (some) ui.postDelayed(noteOff, stayMs);
     }
 
     // ---------------------------------------------------------------- co-pilot
@@ -883,8 +888,12 @@ public class OverlayService extends Service {
             orbD.setState(now);
             orbC.setState(now);
             aiLabel.setText(state == Assistant.State.LISTENING ? "กำลังฟัง… แตะเมื่อพูดจบ" : state == Assistant.State.THINKING ? "กำลังคิด…" : state == Assistant.State.SPEAKING ? "กำลังพูด… แตะเพื่อหยุด" : "ถาม AI");
-            if (line != null) note(line);
+            // The co-pilot's answer is spoken; only what it could not say aloud, or a problem, is put on the screen.
+            if (state == Assistant.State.LISTENING) { spokenLine = null; note(null); }
+            else if (state == Assistant.State.SPEAKING) { spokenLine = line; note(null); }
+            else if (state == Assistant.State.IDLE && line != null && !line.equals(spokenLine)) note(line);
         }
+        private String spokenLine;
     };
 
     /** What the co-pilot may read and change. Its methods are called from the worker thread. */
@@ -969,9 +978,9 @@ public class OverlayService extends Service {
             String time = String.format(Locale.US, "%02d:%02d", clock.get(Calendar.HOUR_OF_DAY), clock.get(Calendar.MINUTE));
             if (!time.contentEquals(clockD.getText())) {
                 clockD.setText(time);
-                String[] days = {"อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"};
+                String[] days = {"อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."};
                 String[] months = {"ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."};
-                dateD.setText("วัน" + days[clock.get(Calendar.DAY_OF_WEEK) - 1] + "ที่ " + clock.get(Calendar.DAY_OF_MONTH) + " " + months[clock.get(Calendar.MONTH)]);
+                dateD.setText(days[clock.get(Calendar.DAY_OF_WEEK) - 1] + " " + clock.get(Calendar.DAY_OF_MONTH) + " " + months[clock.get(Calendar.MONTH)]);
             }
 
             int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);     // dim after dark so the display does not glare
