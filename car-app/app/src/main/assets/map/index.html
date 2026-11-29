@@ -223,6 +223,18 @@
       var a = $('arrow');
       if (a) { var r = 'rotate(' + bearing.toFixed(1) + 'deg)'; a.style.webkitTransform = r; a.style.transform = r; }
     }
+    /**
+     * Where to centre the map so the road ahead gets most of the picture. With the map turned to face the way the car is
+     * going, the middle of the picture is put some way ahead of the car, which leaves the car in the lower part. North-up, the car is the middle.
+     */
+    function aim(z) {
+      if (!headingUp) return here;
+      var h = window.innerHeight, clear = route ? 112 : 10, top = route ? 108 : 10;      // the trip card below and the turn band above cover part of the map
+      var carY = h - clear - Math.max(60, (h - clear - top) * 0.2), ahead = carY - h / 2, k = bearing * Math.PI / 180;
+      if (ahead <= 0) return here;
+      var at = map.project(here, z);
+      return map.unproject([at.x + Math.sin(k) * ahead, at.y - Math.cos(k) * ahead], z);
+    }
     return {
       ready: false,
       centre: function () { var c = map.getCenter(); return [c.lat, c.lng]; },
@@ -254,12 +266,12 @@
         car.setLatLng(here);
         if (follow) {
           if (z == null) z = map.getZoom();
-          if (first || z !== map.getZoom()) map.setView(here, z, { animate: false });
-          else map.panTo(here, { animate: true, duration: 0.5, easeLinearity: 1 });
+          if (first || z !== map.getZoom()) map.setView(aim(z), z, { animate: false });
+          else map.panTo(aim(z), { animate: true, duration: 0.5, easeLinearity: 1 });
         }
         turn();
       },
-      jump: function (z) { map.setView(here, z, { animate: false }); turn(); },
+      jump: function (z) { map.setView(aim(z), z, { animate: false }); turn(); },
       marks: function (list) {
         for (var i = 0; i < marksNow.length; i++) marksNow[i].remove();
         marksNow = [];
