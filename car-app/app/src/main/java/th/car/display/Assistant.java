@@ -43,6 +43,7 @@ final class Assistant {
         void setLimit(int kmh);
         void setPath(boolean visible);
         boolean endGuide();                // stop guiding on the built-in map; false when it was not guiding
+        String mapJson();                  // the map's last account of the place and the trip, or null
         String names();                    // place names likely to be spoken on this drive, for the speech recogniser
         String guide(String destination);  // draw the way on the built-in map; the map's JSON answer, or null when there is no map
         void hideOverlay(boolean hidden);  // so a screen frame shows the camera, not our card
@@ -107,6 +108,9 @@ final class Assistant {
 
     /** Draw the way to a place on the display's map: "lat,lon", "lat,lon|name" or words to search for. The map's JSON answer, or null with no map. Blocking. */
     String guideTo(String destination) { Car c = car; return c == null ? null : c.guide(destination); }
+    boolean endGuide() { Car c = car; return c != null && c.endGuide(); }
+    /** What the map last said about the place and the trip, as JSON text; null when there is no map. */
+    String mapJson() { Car c = car; return c == null ? null : c.mapJson(); }
 
     private void show(final State s, final String line) {
         if (state == State.IDLE && s != State.IDLE) { ui.removeCallbacks(musicBack); if (!hadMusic) hadMusic = Boolean.TRUE.equals(NowPlaying.get().playing); }
