@@ -73,6 +73,15 @@
   #lanes span.ok { background: #fff; color: var(--band); }
   #lanes svg { width: 30px; height: 30px; margin-top: 7px; }
   #warn { position: absolute; right: 10px; top: 106px; display: none; padding: 8px 14px; border-radius: 14px; background: #d93025; color: #fff; font-size: 20px; font-weight: bold; box-shadow: var(--shade); }
+  #pv { position: absolute; left: 10px; right: 10px; bottom: 10px; display: none; z-index: 2500; border-radius: 20px; background: var(--card); color: var(--ink); box-shadow: var(--shade); overflow: hidden; }
+  #pvName { padding: 10px 18px 6px; font-size: 22px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #pvList div { padding: 7px 18px; border-top: 1px solid var(--line); font-size: 22px; line-height: 26px; font-weight: bold; color: var(--dim); }
+  #pvList div small { display: block; font-size: 15px; line-height: 19px; font-weight: normal; }
+  #pvList div.on { color: var(--good); background: rgba(23,102,255,.10); border-left: 6px solid #1766ff; padding-left: 12px; }
+  #pvKeys { padding: 8px 10px 10px; border-top: 1px solid var(--line); white-space: nowrap; }
+  #pvKeys span { display: inline-block; margin-right: 6px; padding: 12px 16px; border-radius: 14px; font-size: 20px; background: var(--line); color: var(--ink); }
+  #pvKeys span.go { background: var(--band); color: #fff; font-weight: bold; }
+  body.pv .keys, body.pv #trip, body.pv #turn, body.pv #lanes, body.pv #warn { display: none !important; }
   #opts { position: absolute; left: 10px; top: 10px; right: 10px; bottom: 10px; display: none; z-index: 3000; overflow-y: auto; border-radius: 18px; background: var(--card); color: var(--ink); box-shadow: var(--shade); }
   #opts div { padding: 11px 18px; border-bottom: 1px solid var(--line); font-size: 22px; line-height: 28px; }
   #opts div small { display: block; font-size: 16px; line-height: 20px; color: var(--dim); }
@@ -90,7 +99,7 @@
 <div id="turn"><span id="turnIcon"></span><div id="turnFar"></div><div id="turnText"></div></div>
 <div id="trip"><div id="tripMain"></div><div id="tripSub"></div><div id="tripName"></div><div id="voice"></div><div id="stop">✕</div></div>
 
-<div id="find"><input id="q" type="text" placeholder="พิมพ์ชื่อสถานที่ที่จะไป" autocomplete="off"><div id="qx">✕</div><div id="how"><span id="howStop" class="on">แวะก่อนถึงจุดหมาย</span><span id="howNew">เปลี่ยนจุดหมาย</span></div><div id="hits"></div></div>
+<div id="find"><input id="q" type="text" placeholder="พิมพ์ชื่อสถานที่ที่จะไป" autocomplete="off"><div id="qx">✕</div><div id="hits"></div></div>
 
 <div class="keys">
   <div class="key" id="look"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></div>
@@ -99,6 +108,7 @@
   <div class="key" id="in">+</div>
   <div class="key" id="out">−</div>
 </div>
+<div id="pv"><div id="pvName"></div><div id="pvList"></div><div id="pvKeys"><span id="pvGo" class="go"></span><span id="pvStop">แวะที่นี่ก่อน</span><span id="pvNo">ยกเลิก</span></div></div>
 <div id="lanes"></div>
 <div id="warn"></div>
 <div id="opts"></div>
@@ -138,7 +148,7 @@
                : FREE + '/{z}/{y}/{x}';          // the same street map by day and night; at night it is shown dimmed over a dark ground
   }
   function flowUrl() { return T + '/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?key=' + key + '&t=' + stamp; }
-  function skin() { document.body.className = (day ? 'day' : 'night') + (route ? ' nav' : ''); }
+  function skin() { document.body.className = (day ? 'day' : 'night') + (route ? ' nav' : '') + (preview ? ' pv' : ''); }
   function credit() { skin(); $('credit').textContent = paid() ? '© TomTom' : 'Tiles © Esri'; }
   function arrowSvg() {
     return '<svg viewBox="0 0 44 44" width="56" height="56"><circle cx="22" cy="22" r="21" fill="#0b1220" opacity=".55"/>' +
@@ -204,7 +214,7 @@
     var edge = L.polyline([], { color: look3().edge, weight: 15, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false, smoothFactor: 2 });
     var line = L.polyline([], { color: look3().way, weight: 9, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false, smoothFactor: 2 });
     var done = L.polyline([], { color: look3().gone, weight: 9, opacity: 1, interactive: false, smoothFactor: 2 });
-    var pinsNow = [], marksNow = [];
+    var pinsNow = [], marksNow = [], altsNow = [], plain = false;
     var car = L.marker([13.7563, 100.5018], { interactive: false, zIndexOffset: 1000, icon: L.divIcon({ className: 'car', iconSize: null, html: '<i id="arrow"></i>' }) });
     base.on('tileerror', tileFailed);
     base.on('tileload', function () { tileLoaded(); if (paid()) used('tiles'); });
@@ -212,12 +222,12 @@
 
     function size() {          // the map is a square as wide as the panel's diagonal, so turning it never shows an empty corner
       var w = window.innerWidth, h = window.innerHeight, s = Math.ceil(Math.sqrt(w * w + h * h)) + 8, spin = $('spin').style;
-      if (!headingUp) { spin.width = w + 'px'; spin.height = h + 'px'; spin.marginLeft = -w / 2 + 'px'; spin.marginTop = -h / 2 + 'px'; }
+      if (!headingUp || plain) { spin.width = w + 'px'; spin.height = h + 'px'; spin.marginLeft = -w / 2 + 'px'; spin.marginTop = -h / 2 + 'px'; }
       else { spin.width = s + 'px'; spin.height = s + 'px'; spin.marginLeft = -s / 2 + 'px'; spin.marginTop = -s / 2 + 'px'; }
       map.invalidateSize(false);
     }
     function turn() {
-      var want = headingUp && follow ? -bearing : 0, d = ((want - turned) % 360 + 540) % 360 - 180;
+      var want = headingUp && follow && !plain ? -bearing : 0, d = ((want - turned) % 360 + 540) % 360 - 180;
       turned += d;
       var t = 'rotate(' + turned.toFixed(1) + 'deg)';
       $('spin').style.webkitTransform = t; $('spin').style.transform = t;
@@ -229,7 +239,7 @@
      * going, the middle of the picture is put some way ahead of the car, which leaves the car in the lower part. North-up, the car is the middle.
      */
     function aim(z) {
-      if (!headingUp) return here;
+      if (!headingUp || plain) return here;
       var h = window.innerHeight, clear = route ? 112 : 10, top = route ? 108 : 10;      // the trip card below and the turn band above cover part of the map
       var carY = h - clear - Math.max(60, (h - clear - top) * 0.2), ahead = carY - h / 2, k = bearing * Math.PI / 180;
       if (ahead <= 0) return here;
@@ -260,7 +270,19 @@
         pinsNow = [];
         for (i = 0; i < stops.length; i++) pinsNow.push(L.marker(stops[i].at, { interactive: false, icon: L.divIcon({ className: 'pin', iconSize: null, html: pinSvg(i === stops.length - 1) }) }).addTo(map));
       },
-      mode: function () { map.dragging[headingUp ? 'disable' : 'enable'](); size(); turn(); },
+      mode: function () { map.dragging[headingUp && !plain ? 'disable' : 'enable'](); size(); turn(); },
+      /** on: north up, not turned, free to drag, for looking a whole trip over. off: back to following the car. */
+      plain: function (on) { plain = on; this.mode(); },
+      alts: function (list) {
+        for (var i = 0; i < altsNow.length; i++) altsNow[i].remove();
+        altsNow = [];
+        for (i = 0; i < list.length; i++) altsNow.push(L.polyline(list[i], { color: '#7d8796', weight: 7, opacity: 0.85, lineCap: 'round', lineJoin: 'round', interactive: false, smoothFactor: 2 }).addTo(map));
+        edge.bringToFront(); line.bringToFront();
+      },
+      fit: function (pts, below) {
+        if (!pts.length) return;
+        map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [40, 40], paddingBottomRight: [80, below + 20], animate: false, maxZoom: 16 });
+      },
       resize: size,
       show: function (first, z) {
         if (first) { car.addTo(map); $('arrow').innerHTML = arrowSvg(); }
@@ -312,6 +334,7 @@
   }
 
   function refollow() {
+    if (preview) return;
     follow = true; autoZoom = true;
     $('centre').style.display = 'none';
     if (here) view.jump(wantedZoom());
@@ -588,7 +611,7 @@
   function tell(now) {
     if (!now && Date.now() - toldAt < 4000) return;
     toldAt = Date.now();
-    var o = { where: whereName, street: whereStreet, guiding: !!route, voice: voiceOn, names: [] }, n;
+    var o = { where: whereName, street: whereStreet, guiding: !!route, voice: voiceOn, names: [], previewing: preview ? preview.place.name : '' }, n;
     if (saved.home) o.names.push('บ้าน (' + saved.home.name + ')');
     if (saved.work) o.names.push('ที่ทำงาน (' + saved.work.name + ')');
     for (n = 0; n < saved.favs.length; n++) o.names.push(saved.favs[n].name);
@@ -757,6 +780,7 @@
     route = null;
     view.route(null); view.pins([]); view.marks([]);
     $('warn').style.display = 'none'; $('lanes').style.display = 'none'; closeOpts();
+    if (preview) { preview = null; $('pv').style.display = 'none'; view.alts([]); view.plain(false); }
     planNo++; planning = false;
     if (!quiet) { delete saved.trip; keep(); }
     setTimeout(function () { tell(true); }, 0);
@@ -782,7 +806,7 @@
     var gone = route.cum[at] + (route.cum[at + 1] - route.cum[at]) * along || 0, left = route.dist - gone;
     if (off >= 6 && Date.now() - lastReroute > 20000) {            // left the route for a few seconds: plan again from here
       lastReroute = Date.now(); off = 0;
-      if (planning) return;                // the driver has just asked for something else: let that answer come
+      if (planning || preview) return;     // the driver has just asked for something else, or is looking another trip over: leave the map alone
       plan(route.stops, null, null, 'again');
       return;
     }
@@ -792,7 +816,7 @@
     $('tripName').textContent = route.stops.length > 1
       ? 'แวะ ' + route.stops[0].name + ' อีก ' + far(Math.max(0, (route.ends ? route.ends[0] : 0) - gone)) + (route.stops.length > 2 ? '  (+' + (route.stops.length - 2) + ' จุด)' : '') + '  →  ' + route.name
       : route.name;
-    if (at !== goneAt || Date.now() - goneDrawn > 4000) { goneAt = at; goneDrawn = Date.now(); view.gone(route.pts.slice(0, at + 1).concat([here])); }
+    if (!preview && (at !== goneAt || Date.now() - goneDrawn > 4000)) { goneAt = at; goneDrawn = Date.now(); view.gone(route.pts.slice(0, at + 1).concat([here])); }
     var secs = route.dur * left / Math.max(1, route.dist), there = new Date(Date.now() + secs * 1000);
     put('tripMain', lasting(secs));
     put('tripSub', far(left) + '  ·  ถึง ' + ('0' + there.getHours()).slice(-2) + ':' + ('0' + there.getMinutes()).slice(-2));
@@ -846,7 +870,89 @@
   $('stop').onclick = function () { clear(false); };
   $('voice').onclick = function () { voiceOn = !voiceOn; host.save('voice', voiceOn ? '1' : '0'); voiceLabel(); if (voiceOn) host.speak('เปิดเสียงนำทาง'); };
   voiceLabel();
-  // the search box: type a place, pick one of the results, and the way there is drawn
+  // ---------------------------------------------------------------- looking a trip over before starting it
+
+  var preview = null;                    // { place, list, pick }: the place chosen and the ways there, shown whole on the map until the driver decides
+
+  function routeWords(r, n) {
+    return (n === 0 ? 'เร็วที่สุด' : 'ทางเลือก ' + n) + (r.toll ? '  ·  ขึ้นทางด่วน มีค่าผ่านทาง' : '  ·  ไม่มีค่าผ่านทาง') + (r.traffic ? '  ·  คิดรถติดแล้ว' : '');
+  }
+  function drawPreview() {
+    var p = preview, others = [], all = [here];
+    for (var i = 0; i < p.list.length; i++) { if (i !== p.pick) others.push(p.list[i].pts); all = all.concat(p.list[i].pts); }
+    view.alts(others);
+    view.route(p.list[p.pick].pts);
+    view.gone([]);
+    view.pins([p.place]);
+    var box = $('pvList');
+    box.innerHTML = '';
+    for (i = 0; i < p.list.length; i++) (function (r, n) {
+      var d = document.createElement('div');
+      d.className = n === p.pick ? 'on' : '';
+      d.appendChild(document.createTextNode(lasting(r.dur) + '  ·  ' + far(r.dist)));
+      var sm = document.createElement('small');
+      sm.appendChild(document.createTextNode(routeWords(r, n)));
+      d.appendChild(sm);
+      d.onclick = function () { preview.pick = n; drawPreview(); };
+      box.appendChild(d);
+    })(p.list[i], i);
+    $('pvName').textContent = p.place.name;
+    $('pvGo').textContent = route ? 'ไปที่นี่แทน' : 'เริ่มนำทาง';
+    $('pvStop').style.display = route ? '' : 'none';
+    $('pv').style.display = 'block';
+    view.fit(all, $('pv').offsetHeight + 24);
+  }
+  /** Find the ways to a place and lay them out on the map, without starting. then(preview) when shown; fail(why) otherwise. */
+  function openPreview(place, then, fail) {
+    if (!here) { say('ยังไม่มีสัญญาณ GPS จึงหาเส้นทางไม่ได้', 8); if (fail) fail('no gps'); return; }
+    say('กำลังหาเส้นทาง…', 0);
+    var mine = ++planNo;
+    planning = true;
+    ways(here, [place], function (best, all) {
+      if (mine !== planNo) return;
+      planning = false;
+      say('', 0);
+      preview = { place: place, list: all, pick: 0 };
+      follow = false;
+      clearTimeout(freeTimer);
+      $('centre').style.display = 'none';
+      view.plain(true);
+      skin();
+      drawPreview();
+      if (then) then(preview);
+    }, function (why) {
+      if (mine !== planNo) return;
+      planning = false;
+      say('หาเส้นทางไม่ได้ ตรวจอินเทอร์เน็ตของจอรถ', 8);
+      if (fail) fail(why);
+    });
+  }
+  function closePreview() {
+    if (!preview) return;
+    preview = null;
+    $('pv').style.display = 'none';
+    view.alts([]);
+    view.plain(false);
+    skin();
+    if (route) { view.route(route.pts); view.pins(route.stops); goneAt = -1; } else { view.route(null); view.pins([]); }
+    refollow();
+  }
+  /** Start from what is being looked over: the chosen way as the new trip, or the place as a stop on the trip under way. */
+  function beginPreview(asStop, then) {
+    var p = preview;
+    if (!p) return;
+    var place = p.place, chosen = p.list[p.pick], all = p.list, stops = route && asStop ? [place].concat(route.stops) : null;
+    closePreview();
+    if (stops) plan(stops, function (r) { refollow(); if (then) then(r, true); }, function () { say('หาเส้นทางไม่ได้ ตรวจอินเทอร์เน็ตของจอรถ', 8); });
+    else { planNo++; start(chosen, [place], null, all); refollow(); if (then) then(chosen, false); }
+  }
+  function optionList(list) {
+    var out = [];
+    for (var i = 0; i < list.length; i++) out.push({ option: i + 1, minutes: Math.round(list[i].dur / 60), km: Math.round(list[i].dist / 100) / 10, toll: !!list[i].toll, traffic: !!list[i].traffic });
+    return out;
+  }
+
+  // the search box: type a place, pick one of the results, and the ways there are laid out to choose from
   var typing = null, asked = 0;
   function closeFind() { $('find').style.display = 'none'; $('q').blur(); $('q').value = ''; $('hits').innerHTML = ''; }
   function row(text, sub, tap, into) {
@@ -859,11 +965,7 @@
   /** Guide to a chosen place: as a stop on the present trip, or as the destination. */
   function choose(p) {
     closeFind();
-    if (!here) return say('ยังไม่มีสัญญาณ GPS จึงหาเส้นทางไม่ได้', 8);
-    say('กำลังหาเส้นทาง…', 0);
-    var place = { at: p.at, name: p.name };
-    plan(route && addStop ? [place].concat(route.stops) : [place], function () { refollow(); },
-      function () { say('หาเส้นทางไม่ได้ ตรวจอินเทอร์เน็ตของจอรถ', 8); });
+    openPreview({ at: p.at, name: p.name });
   }
   function awayFrom(p) { return here ? far(metres(here, p.at)) : ''; }
   /** Before anything is typed: home, work, favourites and the last few places. */
@@ -892,11 +994,10 @@
       row(why === 'not found' ? 'ไม่พบสถานที่ ลองพิมพ์ชื่ออื่นหรือเพิ่มชื่อจังหวัด' : 'ค้นหาไม่ได้ ตรวจอินเทอร์เน็ตของจอรถ', '', null);
     });
   }
-  var addStop = true;              // with a route already running, a found place is a stop on the way unless the driver says otherwise
-  function howLabel() { $('howStop').className = addStop ? 'on' : ''; $('howNew').className = addStop ? '' : 'on'; }
-  $('howStop').onclick = function () { addStop = true; howLabel(); };
-  $('howNew').onclick = function () { addStop = false; howLabel(); };
-  $('look').onclick = function () { addStop = true; howLabel(); $('how').style.display = route ? 'block' : 'none'; $('find').style.display = 'block'; showHome(); };
+  $('look').onclick = function () { if (preview) closePreview(); $('find').style.display = 'block'; showHome(); };
+  $('pvGo').onclick = function () { beginPreview(false); };
+  $('pvStop').onclick = function () { beginPreview(true); };
+  $('pvNo').onclick = closePreview;
 
   // ---------------------------------------------------------------- the trip's options: other ways, toll roads, stops, saving the place
 
@@ -947,6 +1048,7 @@
     modeLabel(); refollow();
   };
   view.onDrag(function () {                     // looking around by hand: hold still, then return to the car by itself
+    if (preview) return;
     follow = false;
     $('centre').style.display = 'block';
     clearTimeout(freeTimer);
@@ -954,8 +1056,41 @@
   });
   window.addEventListener('resize', function () { view.resize(); });
 
+  function resolve(query, ok, fail) {              // a saved place, plain coordinates, or a search
+    var exact = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*(?:\|(.*))?$/.exec(query), known = savedPlace(query);
+    if (known) return ok(known);
+    if (exact) return ok({ at: [parseFloat(exact[1]), parseFloat(exact[2])], name: exact[3] || 'จุดหมายที่เลือก' });
+    find(query, ok, fail);
+  }
   window.car = {
     fix: fix, go: go, clear: function () { clear(false); },
+    /** Places matching some words, for the co-pilot to choose among or read out. */
+    search: function (query) {
+      places(query, 5, function (list) {
+        var out = [];
+        for (var i = 0; i < list.length; i++) out.push({ name: list[i].name, address: list[i].sub, km: here ? Math.round(metres(here, list[i].at) / 100) / 10 : null,
+          coordinates: list[i].at[0].toFixed(6) + ',' + list[i].at[1].toFixed(6) });
+        host.result(JSON.stringify({ ok: true, places: out }));
+      }, function (why) { host.result(JSON.stringify({ ok: false, why: why })); });
+    },
+    /** Lay the ways to a place out on the map without starting, and say what they are. */
+    preview: function (query) {
+      if (!here) return host.result(JSON.stringify({ ok: false, why: 'no gps' }));
+      resolve(query, function (place) {
+        openPreview(place, function (p) { host.result(JSON.stringify({ ok: true, name: place.name, routes: optionList(p.list), guiding: !!route, current: route ? route.name : '' })); },
+          function (why) { host.result(JSON.stringify({ ok: false, why: 'route: ' + why, name: place.name })); });
+      }, function (why) { host.result(JSON.stringify({ ok: false, why: 'place: ' + why })); });
+    },
+    /** Start from what is being looked over. option: 1, 2 or 3. asStop: keep the present trip and call at this place first. */
+    begin: function (option, asStop) {
+      if (!preview) return host.result(JSON.stringify({ ok: false, why: 'nothing is being previewed' }));
+      if (option >= 1 && option <= preview.list.length) preview.pick = option - 1;
+      var name = preview.place.name;
+      beginPreview(!!asStop, function (r, stop) {
+        host.result(JSON.stringify({ ok: true, name: name, km: Math.round(r.dist / 100) / 10, minutes: Math.round(r.dur / 60), toll: !!r.toll, stop: stop, then: stop && route ? route.name : '' }));
+      });
+    },
+    dismiss: function () { var was = !!preview; closePreview(); host.result(JSON.stringify({ ok: true, was: was })); },
     note: function (text) { say(text, 20); },
     config: function (k, colour, up, look, shade, voice) {
       if (voice === 0 || voice === 1) { voiceOn = voice === 1; voiceLabel(); }
