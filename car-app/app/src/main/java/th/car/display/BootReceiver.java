@@ -12,7 +12,7 @@ public class BootReceiver extends BroadcastReceiver {
     public void onReceive(Context c, Intent intent) {
         try {
             if (!App.prefs(c).getBoolean("autostart", false)) return;
-            if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(c)) return;
+            if (!App.canOverlay(c)) return;
             Intent overlay = new Intent(c, OverlayService.class);
             if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(overlay); else c.startService(overlay);
             Intent cameraApp = App.findCameraApp(c);

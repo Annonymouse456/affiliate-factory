@@ -128,6 +128,30 @@ public class App extends Application {
     }
 
     /** The head unit's own dashcam app, found by its name on the launcher; null when there is none. */
+    /**
+     * May this app draw over other apps? Android 8 is known to answer "no" to the plain question even while the switch
+     * is on, which sent the driver to the settings page on every start. So ask three ways, the last being to simply try.
+     * Call on the main thread.
+     */
+    static boolean canOverlay(Context c) {
+        if (android.os.Build.VERSION.SDK_INT < 23) return true;
+        try { if (android.provider.Settings.canDrawOverlays(c)) return true; } catch (Throwable ignored) { }
+        try {
+            android.app.AppOpsManager ops = (android.app.AppOpsManager) c.getSystemService(Context.APP_OPS_SERVICE);
+            if (ops != null && ops.checkOpNoThrow("android:system_alert_window", android.os.Process.myUid(), c.getPackageName()) == android.app.AppOpsManager.MODE_ALLOWED) return true;
+        } catch (Throwable ignored) { }
+        try {
+            android.view.WindowManager windows = (android.view.WindowManager) c.getApplicationContext().getSystemService(Context.WINDOW_SERVICE);
+            android.view.View probe = new android.view.View(c.getApplicationContext());
+            android.view.WindowManager.LayoutParams at = new android.view.WindowManager.LayoutParams(1, 1,
+                    android.os.Build.VERSION.SDK_INT >= 26 ? android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : android.view.WindowManager.LayoutParams.TYPE_PHONE,
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, android.graphics.PixelFormat.TRANSLUCENT);
+            windows.addView(probe, at);          // refused with an exception when the permission is really missing
+            windows.removeView(probe);
+            return true;
+        } catch (Throwable e) { return false; }
+    }
+
     static Intent findCameraApp(Context c) {
         try {
             Intent launchers = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
