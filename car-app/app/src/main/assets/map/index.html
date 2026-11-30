@@ -810,7 +810,8 @@
 
   var jamsFor = null, jamsGone = 0;      // the route whose slow stretches are drawn, and how far along it the car is
   function jamWords(j, left) {
-    var mins = Math.round(j.delay / 60);
+    // inside the stretch, both figures count down: what is left of it, and the share of the delay still to come
+    var mins = Math.round(j.delay * (left == null ? 1 : Math.max(0, left) / Math.max(1, j.len)) / 60);
     return far(left == null ? j.len : left) + (mins >= 1 ? ' +' + mins + ' นาที' : '');      // kept short for a small screen: the colour already says it is slow traffic
   }
   /**
@@ -838,11 +839,14 @@
     view.jamTags(labels);
   }
   /** While guiding: keep the labels current, and say a slow stretch aloud once, shortly before reaching it. */
-  var jamsDrawn = 0;
+  var jamsDrawn = 0, wasWithin = false;
   function watchJams(gone) {
     var list = route.jams || [];
     if (!list.length) return;
-    if (!preview && Date.now() - jamsDrawn > 8000) { jamsDrawn = Date.now(); showJams(route, gone); }
+    var within = false;
+    for (var n = 0; n < list.length; n++) if (list[n].from < gone && list[n].to > gone) within = true;
+    // redraw often while the car is in a slow stretch, so the figures on it visibly count down; otherwise now and then is enough
+    if (!preview && (within !== wasWithin || Date.now() - jamsDrawn > (within ? 2500 : 8000))) { wasWithin = within; jamsDrawn = Date.now(); showJams(route, gone); }      // and at once on entering or leaving one
     for (var i = 0; i < list.length; i++) {
       var j = list[i], d = j.from - gone;
       if (j.told || d < 0 || d > 1500 || Date.now() - spokeAt < 5000) continue;
