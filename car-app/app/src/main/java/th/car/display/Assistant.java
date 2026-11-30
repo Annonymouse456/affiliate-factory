@@ -43,6 +43,7 @@ final class Assistant {
         void setLimit(int kmh);
         void setPath(boolean visible);
         boolean endGuide();                // stop guiding on the built-in map; false when it was not guiding
+        String names();                    // place names likely to be spoken on this drive, for the speech recogniser
         String guide(String destination);  // draw the way on the built-in map; the map's JSON answer, or null when there is no map
         void hideOverlay(boolean hidden);  // so a screen frame shows the camera, not our card
     }
@@ -83,7 +84,7 @@ final class Assistant {
     private Car car;
     private Context app;
 
-    void attach(Context c, Car car, Listener listener) { this.app = c.getApplicationContext(); this.car = car; this.listener = listener; }
+    void attach(Context c, Car car, Listener listener) { this.app = c.getApplicationContext(); this.car = car; this.listener = listener; warmAck(); }
     void detach(Listener l) { if (listener == l) { listener = null; car = null; } }
     boolean attached() { return listener != null; }
     /** One more pair of ears for the same answers, without unhooking the display that is already listening. */
@@ -174,9 +175,11 @@ final class Assistant {
             recorder = null;
             if (wav == null) { audio.abandonAudioFocus(null); show(State.IDLE, "ไม่ได้ยินเสียงพูด ลองกดแล้วพูดอีกครั้ง"); return; }
             show(State.THINKING, "กำลังฟังคำถาม…");
-            String question = new Speech(openAiKey(app)).transcribe(wav);
+            Car hear = car;
+            String question = new Speech(openAiKey(app)).transcribe(wav, hear == null ? "" : hear.names());
             if (question.isEmpty()) { audio.abandonAudioFocus(null); show(State.IDLE, "ฟังไม่ออก ลองพูดอีกครั้ง"); return; }
             show(State.THINKING, "ถาม: " + question);
+            acknowledge();                   // say "one moment" at once, so the driver knows the question was heard while the answer is worked out
             answer(question, true);
         } catch (Speech.Failure e) {
             audio.abandonAudioFocus(null);
@@ -204,6 +207,9 @@ final class Assistant {
             if (a.problem != null) { audio.abandonAudioFocus(null); show(State.IDLE, a.problem); return; }
             if (!aloud) { audio.abandonAudioFocus(null); show(State.IDLE, a.text); return; }
             if (CallWatch.inCall) { audio.abandonAudioFocus(null); show(State.IDLE, a.text); return; }      // a call began while thinking: show, do not speak
+            java.util.concurrent.CountDownLatch said = ackEnd;       // let "one moment" finish before the answer starts
+            if (said != null) { try { said.await(4, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) { } }
+            endAck();
             show(State.SPEAKING, a.text);
             speak(a.text, audio);
         } catch (Throwable e) {
@@ -249,7 +255,7 @@ final class Assistant {
             p.prepare();
             p.start();
             if (android.os.Build.VERSION.SDK_INT >= 23) {
-                try { p.setPlaybackParams(p.getPlaybackParams().setSpeed(1.15f)); } catch (Throwable ignored) { }      // a little brisker than the voice's own pace
+                try { p.setPlaybackParams(p.getPlaybackParams().setSpeed(1.3f)); } catch (Throwable ignored) { }      // a little brisker than the voice's own pace
             }
         } catch (Speech.Failure e) {
             stopSpeaking();
@@ -260,8 +266,75 @@ final class Assistant {
         }
     }
 
+    // ------------------------------------------------------------------ "one moment": spoken as soon as the question is understood
+
+    private static final String[] ACK = {"ขอเช็กสักครู่", "รอสักครู่นะ", "สักครู่", "ขอดูให้สักครู่"};
+    private final java.util.Map<String, byte[]> ackSound = new java.util.concurrent.ConcurrentHashMap<String, byte[]>();      // fetched once, then instant
+    private volatile MediaPlayer ackPlayer;
+    private volatile java.util.concurrent.CountDownLatch ackEnd;
+    private int ackTurn;
+
+    private String ackText(int n, boolean female) { return ACK[n % ACK.length] + (female ? "ค่ะ" : "ครับ"); }
+
+    /** Fetch the short phrases ahead of time, so the first one is ready the moment it is wanted. */
+    private void warmAck() {
+        new Thread(new Runnable() { @Override public void run() {
+            try {
+                String key = openAiKey(app);
+                if (key.isEmpty()) return;
+                boolean female = femaleVoice(app);
+                for (int i = 0; i < ACK.length; i++) { String t = ackText(i, female); if (!ackSound.containsKey(t)) ackSound.put(t, new Speech(key).speak(t, female)); }
+            } catch (Throwable ignored) { }
+        } }).start();
+    }
+
+    private void acknowledge() {
+        if (android.os.Build.VERSION.SDK_INT < 23 || CallWatch.inCall) return;
+        final boolean female = femaleVoice(app);
+        final String text = ackText(ackTurn++, female);
+        final java.util.concurrent.CountDownLatch end = new java.util.concurrent.CountDownLatch(1);
+        final int turn = speakTurn;
+        ackEnd = end;
+        new Thread(new Runnable() { @Override public void run() {
+            try {
+                byte[] sound = ackSound.get(text);
+                if (sound == null) { sound = new Speech(openAiKey(app)).speak(text, female); ackSound.put(text, sound); }
+                if (turn != speakTurn || CallWatch.inCall || state != State.THINKING) { end.countDown(); return; }      // answered or cancelled before the phrase was ready
+                final byte[] mp3 = sound;
+                MediaPlayer p = new MediaPlayer();
+                p.setAudioStreamType(AudioManager.STREAM_MUSIC);
+                p.setDataSource(new android.media.MediaDataSource() {
+                    @Override public int readAt(long position, byte[] buffer, int offset, int size) {
+                        if (position >= mp3.length) return -1;
+                        int n = (int) Math.min(size, mp3.length - position);
+                        System.arraycopy(mp3, (int) position, buffer, offset, n);
+                        return n;
+                    }
+                    @Override public long getSize() { return mp3.length; }
+                    @Override public void close() { }
+                });
+                p.setOnCompletionListener(new MediaPlayer.OnCompletionListener() { @Override public void onCompletion(MediaPlayer mp) { end.countDown(); } });
+                p.setOnErrorListener(new MediaPlayer.OnErrorListener() { @Override public boolean onError(MediaPlayer mp, int what, int extra) { end.countDown(); return true; } });
+                p.prepare();
+                ackPlayer = p;
+                p.start();
+                try { p.setPlaybackParams(p.getPlaybackParams().setSpeed(1.2f)); } catch (Throwable ignored) { }
+            } catch (Throwable e) { end.countDown(); }
+        } }).start();
+    }
+
+    private void endAck() {
+        MediaPlayer p = ackPlayer;
+        ackPlayer = null;
+        java.util.concurrent.CountDownLatch end = ackEnd;
+        ackEnd = null;
+        if (end != null) end.countDown();
+        try { if (p != null) { p.stop(); p.release(); } } catch (Throwable ignored) { }
+    }
+
     private void stopSpeaking() {
         speakTurn++;
+        endAck();
         MediaPlayer p = player;
         player = null;
         try { if (p != null) { p.stop(); p.release(); } } catch (Throwable ignored) { }
