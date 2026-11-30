@@ -565,12 +565,7 @@ public class OverlayService extends Service {
         roadKey = option(settings, new Runnable() { @Override public void run() { flip("roads", true); if (!prefs.getBoolean("roads", true)) { roadName = ""; gauge.setRoad(""); } lookedUpAt = null; } });
         briefKey = option(settings, new Runnable() { @Override public void run() { flip("briefing", false); } });
         bootKey = option(settings, new Runnable() { @Override public void run() { flip("autostart", false); } });
-        phoneKey = option(settings, new Runnable() { @Override public void run() {
-            String address = KeyReceiver.localAddress();
-            note(address == null ? "จอรถยังไม่ได้ต่อ Wi-Fi ต่อฮอตสปอตของมือถือก่อน"
-                    : "ส่งลิงก์แผนที่หรือคำถามจากมือถือ: เปิด Safari แล้วพิมพ์  " + address + ":" + PhoneAsk.PORT + "  รหัส " + prefs.getString("askCode", ""), 90000);
-            settings.setVisibility(View.GONE);
-        } });
+        phoneKey = option(settings, new Runnable() { @Override public void run() { settings.setVisibility(View.GONE); showRemoteCode(); } });
         pathKey = option(settings, new Runnable() { @Override public void run() { settings.setVisibility(View.GONE); prefs.edit().putBoolean("pathOn", true).apply(); setCameraMode(true); nudges.setVisibility(View.VISIBLE); } });
         LinearLayout last = new LinearLayout(this);
         optionIn(last, "ปรับเสียง", new Runnable() { @Override public void run() {
@@ -878,11 +873,62 @@ public class OverlayService extends Service {
         roadKey.setText("ชื่อถนนและป้ายจากแผนที่:  " + (prefs.getBoolean("roads", true) ? "เปิด" : "ปิด"));
         briefKey.setText("AI รายงานเส้นทางเอง (ใช้โควตา):  " + (prefs.getBoolean("briefing", false) ? "เปิด" : "ปิด"));
         bootKey.setText("เปิดเองเมื่อเปิดจอ:  " + (prefs.getBoolean("autostart", false) ? "เปิด" : "ปิด"));
-        phoneKey.setText("ส่งจากมือถือ: ลิงก์แผนที่ หรือคำถาม  \u25B6");
+        phoneKey.setText("รีโมตจากมือถือ (สแกน QR)  \u25B6");
         pathKey.setText("ปรับแถบเส้นทางบนภาพกล้อง  \u25B6");
     }
 
     /** The co-pilot's words: in place of the clock on the dashboard, under the strip in camera mode. */
+    // ---------------------------------------------------------------- the phone remote: a QR code to scan
+
+    private View remoteCard;
+    private final Runnable remoteOff = new Runnable() { @Override public void run() { hideRemoteCode(); } };
+
+    private void hideRemoteCode() {
+        ui.removeCallbacks(remoteOff);
+        try { if (remoteCard != null && remoteCard.getParent() != null) ((android.view.ViewGroup) remoteCard.getParent()).removeView(remoteCard); } catch (Throwable ignored) { }
+        remoteCard = null;
+    }
+
+    /** A code for the phone's camera: scanning it opens the remote page, already carrying the four-digit code. */
+    private void showRemoteCode() {
+        hideRemoteCode();
+        String address = KeyReceiver.localAddress();
+        if (address == null) { note("จอรถยังไม่ได้ต่อ Wi-Fi\nเปิดฮอตสปอตของมือถือแล้วให้จอรถต่อก่อน", 20000); return; }
+        String code = prefs.getString("askCode", ""), link = "http://" + address + ":" + PhoneAsk.PORT + "/?c=" + code;
+        float u = unit;
+        int side = Math.round(u * 44);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setBackground(round(0xFFFFFFFF, u * 3));
+        card.setPadding(unit * 2, unit * 2, unit * 2, unit * 2);
+        try {
+            java.util.Map<com.google.zxing.EncodeHintType, Object> hints = new java.util.HashMap<com.google.zxing.EncodeHintType, Object>();
+            hints.put(com.google.zxing.EncodeHintType.MARGIN, 1);
+            com.google.zxing.common.BitMatrix bits = new com.google.zxing.qrcode.QRCodeWriter().encode(link, com.google.zxing.BarcodeFormat.QR_CODE, side, side, hints);
+            int[] px = new int[side * side];
+            for (int y = 0; y < side; y++) for (int x = 0; x < side; x++) px[y * side + x] = bits.get(x, y) ? 0xFF000000 : 0xFFFFFFFF;
+            android.graphics.Bitmap picture = android.graphics.Bitmap.createBitmap(px, side, side, android.graphics.Bitmap.Config.RGB_565);
+            android.widget.ImageView code2d = new android.widget.ImageView(this);
+            code2d.setImageBitmap(picture);
+            card.addView(code2d, new LinearLayout.LayoutParams(side, side));
+        } catch (Throwable e) { NowPlaying.get().note("รีโมต: วาด QR ไม่ได้ " + e.getClass().getSimpleName()); }
+        TextView how = text("สแกนด้วยกล้องมือถือเพื่อเปิดรีโมต\nมือถือต้องอยู่ Wi-Fi เดียวกับจอรถ (ฮอตสปอตของมือถือ)", 2.5f, 0xFF14181F, false);
+        how.setGravity(Gravity.CENTER);
+        card.addView(how);
+        TextView typed = text("หรือพิมพ์  " + address + ":" + PhoneAsk.PORT + "   รหัส " + code, 2.5f, 0xFF14181F, true);
+        typed.setGravity(Gravity.CENTER);
+        card.addView(typed);
+        TextView close = text("แตะเพื่อปิด", 2.3f, 0xFF5B6573, false);
+        close.setGravity(Gravity.CENTER);
+        card.addView(close);
+        card.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { hideRemoteCode(); } });
+        float left = u * 2.5f, wide = screenW * 0.365f - left;
+        place(dash, card, left, u * 3, wide, -1);
+        remoteCard = card;
+        ui.postDelayed(remoteOff, 180000);
+    }
+
     private final Runnable noteOff = new Runnable() { @Override public void run() { note(null); } };
 
     /** A notice from the display, over the dial on the dashboard and under the strip in camera view. It goes away by itself. */
@@ -969,6 +1015,7 @@ public class OverlayService extends Service {
             ui.post(new Runnable() { @Override public void run() { prefs.edit().putBoolean("pathOn", visible).apply(); showPath(); } });
         }
         @Override public String guide(String destination) { return guideOnMap(destination); }
+        @Override public String mapJson() { org.json.JSONObject map = mapState; return map == null || mapGaveUp ? null : map.toString(); }
         @Override public String names() {
             org.json.JSONObject map = mapState;
             if (map == null) return "";
