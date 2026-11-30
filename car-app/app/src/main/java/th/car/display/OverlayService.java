@@ -63,17 +63,17 @@ public class OverlayService extends Service {
     /** Colour themes: three colours each, used for the dial, the orb, the borders and the glows. */
     private static final String[] THEME_NAMES = {"ฟ้าไซเบอร์", "ม่วงนีออน", "ส้มสปอร์ต", "เขียวมินต์"};
     private static final int[][] THEMES = {
-            {0xFF22D3EE, 0xFF3A7BFF, 0xFF8B5CF6},
-            {0xFFF472B6, 0xFFA855F7, 0xFF6366F1},
-            {0xFFFBBF24, 0xFFF97316, 0xFFEF4444},
-            {0xFF6EE7B7, 0xFF10B981, 0xFF0EA5E9}};
+            {0xFF00E5FF, 0xFF2F6BFF, 0xFF9D4DFF},          // fully saturated: a head unit's panel mutes colours, so they start out stronger than looks right on a phone
+            {0xFFFF4FD8, 0xFFB24BFF, 0xFF5B5BFF},
+            {0xFFFFC400, 0xFFFF6A00, 0xFFFF1E56},
+            {0xFF3DFFB0, 0xFF00D68F, 0xFF00B3FF}};
     /** The chosen theme: one of the presets, or three colours spread from a hue the driver picked. */
     private int[] theme() {
         int i = Math.abs(prefs.getInt("theme", 0)) % (THEMES.length + 1);
         if (i < THEMES.length) return THEMES[i];
         float hue = prefs.getInt("hue", 200);
-        return new int[]{android.graphics.Color.HSVToColor(new float[]{hue % 360, 0.72f, 1f}), android.graphics.Color.HSVToColor(new float[]{(hue + 32) % 360, 0.80f, 1f}),
-                android.graphics.Color.HSVToColor(new float[]{(hue + 64) % 360, 0.68f, 0.96f})};
+        return new int[]{android.graphics.Color.HSVToColor(new float[]{hue % 360, 0.95f, 1f}), android.graphics.Color.HSVToColor(new float[]{(hue + 34) % 360, 0.92f, 1f}),
+                android.graphics.Color.HSVToColor(new float[]{(hue + 72) % 360, 0.88f, 1f})};
     }
     private String themeName() { int i = Math.abs(prefs.getInt("theme", 0)) % (THEMES.length + 1); return i < THEMES.length ? THEME_NAMES[i] : "กำหนดเอง"; }
 
@@ -354,7 +354,7 @@ public class OverlayService extends Service {
      * shows through the window. Drawn once; it has no animation of its own.
      */
     private static class Surface extends FrameLayout {
-        private final Paint ground = new Paint(Paint.ANTI_ALIAS_FLAG), glowA = new Paint(Paint.ANTI_ALIAS_FLAG), glowB = new Paint(Paint.ANTI_ALIAS_FLAG),
+        private final Paint ground = new Paint(Paint.ANTI_ALIAS_FLAG), glowA = new Paint(Paint.ANTI_ALIAS_FLAG), glowB = new Paint(Paint.ANTI_ALIAS_FLAG), glowC = new Paint(Paint.ANTI_ALIAS_FLAG),
                 edge = new Paint(Paint.ANTI_ALIAS_FLAG), halo = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path shape = new Path();
         private final RectF hole;
@@ -374,9 +374,12 @@ public class OverlayService extends Service {
         }
 
         @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
-            ground.setShader(new android.graphics.LinearGradient(0, 0, w, h, new int[]{0xFA0A1020, 0xFA070A12, 0xFA0B0F1A}, null, android.graphics.Shader.TileMode.CLAMP));
-            glowA.setShader(new android.graphics.RadialGradient(w * 0.16f, h * 0.30f, h * 0.75f, (theme[1] & 0x00FFFFFF) | 0x55000000, theme[1] & 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP));
-            glowB.setShader(new android.graphics.RadialGradient(w * 0.80f, h * 0.98f, h * 0.60f, (theme[2] & 0x00FFFFFF) | 0x44000000, theme[2] & 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP));
+            // A deep ground tinted with the theme, then three pools of its colours on the left, where the dial and cards sit (the map covers the right).
+            ground.setShader(new android.graphics.LinearGradient(0, 0, w * 0.45f, h, new int[]{shade(theme[1], 0.30f), 0xFF05070D, shade(theme[2], 0.26f)}, null, android.graphics.Shader.TileMode.CLAMP));
+            glowA.setShader(new android.graphics.RadialGradient(w * 0.08f, h * 0.08f, h * 0.62f, (theme[0] & 0x00FFFFFF) | 0x8C000000, theme[0] & 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP));
+            glowB.setShader(new android.graphics.RadialGradient(w * 0.30f, h * 1.00f, h * 0.62f, (theme[2] & 0x00FFFFFF) | 0x80000000, theme[2] & 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP));
+            glowC.setShader(new android.graphics.RadialGradient(w * 0.00f, h * 0.60f, h * 0.46f, (theme[1] & 0x00FFFFFF) | 0x70000000, theme[1] & 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP));
+            for (Paint p : new Paint[]{ground, glowA, glowB, glowC}) p.setDither(true);        // smooths the steps a cheap panel shows in a gradient
             android.graphics.LinearGradient run = new android.graphics.LinearGradient(hole.left, hole.top, hole.right, hole.bottom, new int[]{theme[0], theme[1], theme[2]}, null, android.graphics.Shader.TileMode.CLAMP);
             edge.setShader(run);
             halo.setShader(run);
@@ -391,6 +394,7 @@ public class OverlayService extends Service {
             c.drawPath(shape, ground);
             c.drawPath(shape, glowA);
             c.drawPath(shape, glowB);
+            c.drawPath(shape, glowC);
             c.drawRoundRect(hole, radius, radius, halo);
             c.drawRoundRect(hole, radius, radius, edge);
         }
@@ -403,11 +407,16 @@ public class OverlayService extends Service {
         parent.addView(v, at);
     }
 
+    /** A colour darkened: k of its strength, fully opaque. */
+    static int shade(int colour, float k) {
+        return 0xFF000000 | (Math.round(((colour >> 16) & 0xFF) * k) << 16) | (Math.round(((colour >> 8) & 0xFF) * k) << 8) | Math.round((colour & 0xFF) * k);
+    }
+
     private GradientDrawable plate(float radius) {              // a card: faint tint of the theme with a lit edge
         int[] t = theme();
-        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{(t[1] & 0x00FFFFFF) | 0x30000000, (t[2] & 0x00FFFFFF) | 0x18000000});
+        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{(t[0] & 0x00FFFFFF) | 0x52000000, (t[1] & 0x00FFFFFF) | 0x66000000, (t[2] & 0x00FFFFFF) | 0x4A000000});
         d.setCornerRadius(radius);
-        d.setStroke(2, 0x2EFFFFFF);
+        d.setStroke(2, (t[0] & 0x00FFFFFF) | 0x99000000);
         return d;
     }
 
