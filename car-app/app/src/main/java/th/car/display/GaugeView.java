@@ -21,7 +21,7 @@ public class GaugeView extends View {
     private static final float MAX = 160f, START = 135f, SWEEP = 270f;
 
     private final Paint arc = new Paint(Paint.ANTI_ALIAS_FLAG), glow = new Paint(Paint.ANTI_ALIAS_FLAG), track = new Paint(Paint.ANTI_ALIAS_FLAG),
-            tick = new Paint(Paint.ANTI_ALIAS_FLAG), dot = new Paint(Paint.ANTI_ALIAS_FLAG);
+            tick = new Paint(Paint.ANTI_ALIAS_FLAG), dot = new Paint(Paint.ANTI_ALIAS_FLAG), well = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint big = new TextPaint(Paint.ANTI_ALIAS_FLAG), small = new TextPaint(Paint.ANTI_ALIAS_FLAG), road = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final RectF oval = new RectF();
     private final int[] theme;
@@ -35,8 +35,8 @@ public class GaugeView extends View {
         super(c);
         this.theme = theme;
         for (Paint p : new Paint[]{arc, glow, track}) { p.setStyle(Paint.Style.STROKE); p.setStrokeCap(Paint.Cap.ROUND); }
-        track.setColor(0x24FFFFFF);
-        tick.setColor(0x66FFFFFF);
+        track.setColor(0x33FFFFFF);
+        tick.setColor(0x99FFFFFF);
         big.setTypeface(Typeface.DEFAULT_BOLD);
         big.setTextAlign(Paint.Align.CENTER);
         small.setTextAlign(Paint.Align.CENTER);
@@ -54,11 +54,14 @@ public class GaugeView extends View {
     @Override
     protected void onSizeChanged(int w, int h, int ow, int oh) {
         float d = Math.min(w, h);
-        cx = w / 2f; cy = h / 2f; r = d * 0.43f; stroke = d * 0.058f;
+        cx = w / 2f; cy = h / 2f; r = d * 0.43f; stroke = d * 0.072f;
         oval.set(cx - r, cy - r, cx + r, cy + r);
         arc.setStrokeWidth(stroke);
         track.setStrokeWidth(stroke);
-        glow.setStrokeWidth(stroke * 2.4f);
+        glow.setStrokeWidth(stroke * 2.2f);
+        // a soft pool of the theme's colour behind the number, for depth
+        well.setShader(new android.graphics.RadialGradient(cx, cy, r * 0.95f, new int[]{(theme[1] & 0x00FFFFFF) | 0x66000000, (theme[2] & 0x00FFFFFF) | 0x30000000, theme[2] & 0x00FFFFFF}, new float[]{0f, 0.62f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+        well.setDither(true);
         tick.setStrokeWidth(Math.max(2f, d * 0.006f));
         big.setTextSize(d * 0.33f);
         small.setTextSize(d * 0.055f);
@@ -88,6 +91,7 @@ public class GaugeView extends View {
         }
         boolean over = limit > 0 && target > limit + 0.5f && intro >= 1300;
 
+        c.drawCircle(cx, cy, r * 0.95f, well);
         c.drawArc(oval, START, SWEEP, false, track);
         for (int v = 0; v <= MAX; v += 20) {
             double a = Math.toRadians(START + SWEEP * v / MAX);
@@ -98,7 +102,11 @@ public class GaugeView extends View {
         if (fill > 0.5f) {
             arc.setShader(over ? hot : calm);
             glow.setShader(over ? hot : calm);
-            glow.setAlpha(46);
+            glow.setAlpha(40);
+            glow.setStrokeWidth(stroke * 3.4f);
+            c.drawArc(oval, START, fill, false, glow);          // wide and faint, then tighter and brighter: a lit edge without a costly blur
+            glow.setAlpha(96);
+            glow.setStrokeWidth(stroke * 1.9f);
             c.drawArc(oval, START, fill, false, glow);
             c.drawArc(oval, START, fill, false, arc);
         }
