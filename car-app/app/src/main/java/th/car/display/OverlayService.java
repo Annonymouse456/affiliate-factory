@@ -141,6 +141,8 @@ public class OverlayService extends Service {
         syncMap();
     }
     private Boolean mapHadKey;
+    private volatile org.json.JSONObject mapState;      // what the map last said about the place and the trip
+    private volatile long mapStateAt;
     private int mapDrops;
     private long mapDroppedAt;
     private String mapKeySent;
@@ -148,6 +150,14 @@ public class OverlayService extends Service {
     private final android.os.Messenger mapIn = new android.os.Messenger(new Handler(android.os.Looper.getMainLooper()) {
         @Override public void handleMessage(android.os.Message m) {
             if (m.what == MapService.RESULT) mapAnswers.offer(String.valueOf(m.getData().getString("json")));
+            else if (m.what == MapService.TRIP) {
+                try {
+                    mapState = new org.json.JSONObject(String.valueOf(m.getData().getString("json")));
+                    mapStateAt = SystemClock.elapsedRealtime();
+                    String street = mapState.optString("street");          // the map knows the street sooner and more often than the slow road lookup does
+                    if (!street.isEmpty() && prefs.getBoolean("roads", true) && gauge != null) { roadName = street; gauge.setRoad(street); }
+                } catch (Throwable ignored) { }
+            }
             else if (m.what == MapService.SPEAK) NavVoice.get().say(OverlayService.this, m.getData().getString("text"));
             else if (m.what == MapService.STATUS) {
                 String line = String.valueOf(m.getData().getString("line"));
@@ -913,6 +923,26 @@ public class OverlayService extends Service {
             s.append(String.format(Locale.US, "This trip so far: %.1f km in %d minutes of driving, top speed %d km/h\n", tripMetres / 1000.0, movingMillis / 60000, Math.round(maxKmh)));
             NowPlaying music = NowPlaying.get();
             if (music.title != null) s.append("Music from the phone: ").append(music.title).append(music.artist == null ? "" : " by " + music.artist).append(Boolean.TRUE.equals(music.playing) ? " (playing)" : " (paused)").append('\n');
+            org.json.JSONObject map = mapState;
+            if (map == null || mapGaveUp) s.append("The map on this display: not running\n");
+            else {
+                if (!map.optString("where").isEmpty()) s.append("Where the car is, by name (street, sub-district, district, province): ").append(map.optString("where")).append('\n');
+                if (map.optBoolean("guiding")) {
+                    s.append("The map on this display is guiding to: ").append(map.optString("to")).append(". Left to go: ").append(map.optDouble("leftKm")).append(" km, about ")
+                            .append(map.optInt("leftMin")).append(" minutes, arriving about ").append(map.optString("arrive"))
+                            .append(map.optBoolean("traffic") ? " (with live traffic)" : " (no traffic data)").append(map.optBoolean("toll") ? "; the route uses toll roads" : "").append(".\n");
+                    org.json.JSONArray stops = map.optJSONArray("stops");
+                    if (stops != null && stops.length() > 0) {
+                        s.append("Stops before the destination, in order: ");
+                        for (int i = 0; i < stops.length(); i++) s.append(i > 0 ? ", " : "").append(stops.optString(i));
+                        s.append('\n');
+                    }
+                    if (!map.optString("next").isEmpty()) s.append("Next instruction: ").append(map.optString("next")).append(", in ").append(map.optInt("nextM")).append(" metres\n");
+                    s.append("Spoken turn instructions: ").append(map.optBoolean("voice") ? "on" : "muted by the driver").append('\n');
+                } else s.append("The map on this display is not guiding anywhere right now.\n");
+                long age = (SystemClock.elapsedRealtime() - mapStateAt) / 1000;
+                if (age > 90) s.append("(these map details are ").append(age).append(" seconds old)\n");
+            }
             s.append("Screen capture for look_at_road: ").append(ScreenGrab.ready() ? "allowed" : "not allowed yet");
             return s.toString();
         }
@@ -924,6 +954,12 @@ public class OverlayService extends Service {
             ui.post(new Runnable() { @Override public void run() { prefs.edit().putBoolean("pathOn", visible).apply(); showPath(); } });
         }
         @Override public String guide(String destination) { return guideOnMap(destination); }
+        @Override public boolean endGuide() {
+            org.json.JSONObject map = mapState;
+            boolean was = map != null && map.optBoolean("guiding");
+            toMap(MapService.CLEAR, new Bundle());
+            return was;
+        }
         @Override public void hideOverlay(final boolean hide) {       // so a screen frame shows the whole camera picture
             ui.post(new Runnable() { @Override public void run() { hidden = hide; dash.setVisibility(hide ? View.INVISIBLE : View.VISIBLE); strip.setVisibility(hide ? View.INVISIBLE : View.VISIBLE); showPath(); syncMap(); } });
         }

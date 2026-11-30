@@ -42,6 +42,7 @@ final class Assistant {
         Location place();                  // null when there is no GPS fix
         void setLimit(int kmh);
         void setPath(boolean visible);
+        boolean endGuide();                // stop guiding on the built-in map; false when it was not guiding
         String guide(String destination);  // draw the way on the built-in map; the map's JSON answer, or null when there is no map
         void hideOverlay(boolean hidden);  // so a screen frame shows the camera, not our card
     }
@@ -363,6 +364,7 @@ final class Assistant {
             hadMusic = false;                // the driver has just taken charge of the music: do not start it again afterwards
             return "Sent " + action + " to the phone.";
         }
+        if ("end_navigation".equals(name)) return c == null ? "The display overlay is not running." : c.endGuide() ? "Guiding has been stopped and the route removed from the map." : "The map was not guiding anywhere.";
         if ("navigate_to".equals(name)) return navigate(input.optString("destination").trim(), input.optBoolean("as_stop"));
         if ("play_music".equals(name)) return playMusic(input.optString("query").trim());
         if ("open_app".equals(name)) return openApp(input.optString("name").trim());
