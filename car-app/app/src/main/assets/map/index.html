@@ -112,7 +112,8 @@
   var $ = function (id) { return document.getElementById(id); };
   var host = window.Host || { result: function () {}, save: function () {}, fail: function () {}, status: function () {} };
   if (!host.speak) host.speak = function () {};
-  if (!host.load) host.load = function () { return ''; };      // the app; absent when opened in a plain browser
+  if (!host.load) host.load = function () { return ''; };
+  if (!host.trip) host.trip = function () {};      // the app; absent when opened in a plain browser
 
   var key = '', accent = '#35c8ff';
   var headingUp = true, follow = true, autoZoom = true;
@@ -333,6 +334,7 @@
     }
     view.show(first, follow && autoZoom ? wantedZoom() : null);
     if (route) progress();
+    locate();
   }
 
   // ---------------------------------------------------------------- finding a place and a way there
@@ -534,6 +536,50 @@
   function far(m) { return m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1) + ' กม.' : Math.max(10, Math.round(m / 10) * 10) + ' ม.'; }
   function lasting(s) { var m = Math.max(1, Math.round(s / 60)); return m >= 60 ? Math.floor(m / 60) + ' ชม. ' + (m % 60) + ' นาที' : m + ' นาที'; }
 
+  // ---------------------------------------------------------------- telling the co-pilot where the car is and where the map is taking it
+
+  var whereName = '', whereStreet = '', whereAt = null, whereWhen = 0, whereBusy = false, toldAt = 0, nextNow = null, leftNow = 0;
+  /** The name of the place the car is in: street, sub-district, district, province. Asked again after moving on, not on every fix. */
+  function locate() {
+    if (!here || whereBusy) return;
+    if (whereAt && metres(here, whereAt) < 600 && Date.now() - whereWhen < 240000) return;
+    whereBusy = true; whereAt = here; whereWhen = Date.now();
+    var done = function (street, parts) {
+      var seen = {}, out = [];
+      for (var i = 0; i < parts.length; i++) if (parts[i] && !seen[parts[i]]) { seen[parts[i]] = 1; out.push(parts[i]); }
+      whereBusy = false; whereStreet = street || ''; whereName = out.join(' ');
+      tell(true);
+    };
+    var free = function () {
+      get('https://photon.komoot.io/reverse?lat=' + here[0] + '&lon=' + here[1], function (j) {
+        var p = ((j.features || [])[0] || {}).properties || {};
+        done(p.street || (p.osm_key === 'highway' ? p.name : ''), [p.street || p.name, p.district, p.city, p.county, p.state]);
+      }, function () { whereBusy = false; });
+    };
+    if (!key) return free();
+    used('calls');
+    get(T + '/search/2/reverseGeocode/' + here[0] + ',' + here[1] + '.json?key=' + key + '&language=th-TH', function (j) {
+      var a = ((j.addresses || [])[0] || {}).address;
+      if (!a) return free();
+      done(a.streetName, [a.streetName, a.municipalitySubdivision, a.municipality, a.countrySecondarySubdivision, a.countrySubdivision]);
+    }, free);
+  }
+  /** Hand the app a plain account of the map's state, for the co-pilot: it cannot see the screen. */
+  function tell(now) {
+    if (!now && Date.now() - toldAt < 4000) return;
+    toldAt = Date.now();
+    var o = { where: whereName, street: whereStreet, guiding: !!route, voice: voiceOn };
+    if (route) {
+      var secs = route.dur * leftNow / Math.max(1, route.dist), there = new Date(Date.now() + secs * 1000), names = [];
+      for (var i = 0; i < route.stops.length - 1; i++) names.push(route.stops[i].name);
+      o.to = route.name; o.stops = names; o.leftKm = Math.round(leftNow / 100) / 10; o.leftMin = Math.max(1, Math.round(secs / 60));
+      o.arrive = ('0' + there.getHours()).slice(-2) + ':' + ('0' + there.getMinutes()).slice(-2);
+      o.toll = !!route.toll; o.traffic = !!route.traffic;
+      if (nextNow) { o.next = nextNow.text; o.nextM = Math.round(nextNow.d); }
+    }
+    try { host.trip(JSON.stringify(o)); } catch (e) { }
+  }
+
   // ---------------------------------------------------------------- spoken turn instructions
 
   var iconNow = '';
@@ -597,7 +643,9 @@
     else speak((stops.length > 1 ? 'เริ่มนำทาง แวะ ' + stops[0].name + ' แล้วไป ' : 'เริ่มนำทางไป ') + last.name + ' ระยะทาง ' + farWords(r.dist) + ' ใช้เวลาประมาณ ' + lasting(r.dur)
       + (r.toll ? ' เส้นทางนี้มีค่าผ่านทาง' : ''));
     cameras(r);
+    leftNow = r.dist; nextNow = null;
     progress();
+    tell(true);
   }
 
   var planNo = 0, planning = false;      // each request to plan is numbered; an answer that has been overtaken by a newer request is dropped
@@ -687,6 +735,7 @@
     $('warn').style.display = 'none'; $('lanes').style.display = 'none'; closeOpts();
     planNo++; planning = false;
     if (!quiet) { delete saved.trip; keep(); }
+    setTimeout(function () { tell(true); }, 0);
     skin();
     $('trip').style.display = 'none';
     $('turn').style.display = 'none';
@@ -729,6 +778,8 @@
     if (next.kind !== iconNow) { iconNow = next.kind; $('turnIcon').innerHTML = icon(next.kind); }
     put('turnFar', far(next.at - gone));
     put('turnText', next.text);
+    leftNow = left; nextNow = { text: next.text, d: next.at - gone };
+    tell(false);
     showLanes(next.lanes, next.at - gone);
     announce(next, next.at - gone);
     watchCameras(gone);

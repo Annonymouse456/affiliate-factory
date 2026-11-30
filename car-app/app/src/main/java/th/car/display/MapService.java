@@ -38,7 +38,7 @@ import java.util.Locale;
 public class MapService extends Service {
 
     static final int PLACE = 1, CONFIG = 2, FIX = 3, GO = 4, CLEAR = 5;      // dashboard -> map
-    static final int RESULT = 10, STATUS = 11, SPEAK = 12;                                 // map -> dashboard: the page's answer as JSON text; a line about how the map is doing
+    static final int RESULT = 10, STATUS = 11, SPEAK = 12, TRIP = 13;                                 // map -> dashboard: the page's answer as JSON text; a line about how the map is doing
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private WindowManager windows;
@@ -148,6 +148,18 @@ public class MapService extends Service {
                     else if (kept != null && "voice".equals(name)) kept.edit().putBoolean("voice", "1".equals(value)).apply();
                     else if (kept != null && "saved".equals(name)) kept.edit().putString("saved", value).apply();      // home, work, favourites, the trip under way, today's usage
                 } catch (Throwable ignored) { }
+            }
+            @JavascriptInterface public void trip(final String json) {            // where the car is and where the map is taking it, for the co-pilot
+                ui.post(new Runnable() { @Override public void run() {
+                    try {
+                        if (dashboard == null) return;
+                        Message m = Message.obtain(null, TRIP);
+                        Bundle b = new Bundle();
+                        b.putString("json", json);
+                        m.setData(b);
+                        dashboard.send(m);
+                    } catch (Throwable ignored) { }
+                } });
             }
             @JavascriptInterface public String load(String name) {
                 try { return kept != null && "saved".equals(name) ? kept.getString("saved", "") : ""; } catch (Throwable e) { return ""; }
