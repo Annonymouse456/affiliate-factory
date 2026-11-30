@@ -67,6 +67,10 @@
   #hits div:active { opacity: .7; }
   #say { position: absolute; left: 10px; top: 10px; display: none; padding: 8px 16px; border-radius: 16px; font-size: 19px;
     background: var(--card); color: var(--ink); box-shadow: var(--shade); max-width: 80%; }
+  .tagAt { width: 0; height: 0; }
+  .tag { position: absolute; left: 0; top: 0; -webkit-transform: translate(-50%, -50%); transform: translate(-50%, -50%); white-space: nowrap; padding: 4px 10px; border-radius: 12px;
+    font-size: 17px; font-weight: bold; background: #fff; color: #4a5361; border: 2px solid #7d8796; box-shadow: 0 1px 5px rgba(0,0,0,.4); }
+  .tag.on { background: #1766ff; color: #fff; border-color: #fff; }
   .cam { width: 30px; height: 30px; margin: -15px 0 0 -15px; }
   #lanes { position: absolute; left: 10px; top: 106px; display: none; padding: 5px 6px; border-radius: 14px; background: var(--band); box-shadow: var(--shade); white-space: nowrap; }
   #lanes span { display: inline-block; min-width: 40px; height: 44px; margin: 0 2px; padding: 0 2px; border-radius: 9px; color: rgba(255,255,255,.4); text-align: center; }
@@ -83,7 +87,7 @@
   #pvKeys { padding: 8px 2px 0; white-space: nowrap; }
   #pvKeys span { display: inline-block; margin: 0 3px; padding: 9px 16px; border-radius: 12px; font-size: 19px; background: var(--line); color: var(--ink); }
   #pvKeys span.go { background: var(--band); color: #fff; font-weight: bold; }
-  body.pv .keys, body.pv #trip, body.pv #turn, body.pv #lanes, body.pv #warn { display: none !important; }
+  body.pv #look, body.pv #mode, body.pv #centre, body.pv #trip, body.pv #turn, body.pv #lanes, body.pv #warn { display: none !important; }
   #opts { position: absolute; left: 10px; top: 10px; right: 10px; bottom: 10px; display: none; z-index: 3000; overflow-y: auto; border-radius: 18px; background: var(--card); color: var(--ink); box-shadow: var(--shade); }
   #opts div { padding: 11px 18px; border-bottom: 1px solid var(--line); font-size: 22px; line-height: 28px; }
   #opts div small { display: block; font-size: 16px; line-height: 20px; color: var(--dim); }
@@ -209,14 +213,14 @@
 
   function flatView() {
     var turned = 0;                        // the map's rotation, kept continuous so it never spins the long way
-    var map = L.map('map', { zoomControl: false, attributionControl: false, preferCanvas: true, fadeAnimation: false, zoomAnimation: false, markerZoomAnimation: false, zoomSnap: 1,
+    var map = L.map('map', { zoomControl: false, attributionControl: false, preferCanvas: true, renderer: L.canvas({ tolerance: 16 }), fadeAnimation: false, zoomAnimation: false, markerZoomAnimation: false, zoomSnap: 1,
       inertia: false, doubleClickZoom: false, dragging: false }).setView([13.7563, 100.5018], 12);
     var base = L.tileLayer('', { maxZoom: 19, keepBuffer: 1, updateWhenIdle: true, subdomains: 'abcd' });
     var flow = L.tileLayer('', { maxZoom: 19, opacity: 0.8, zIndex: 5, keepBuffer: 0, updateWhenIdle: true });
     var edge = L.polyline([], { color: look3().edge, weight: 15, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false, smoothFactor: 2 });
     var line = L.polyline([], { color: look3().way, weight: 9, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false, smoothFactor: 2 });
     var done = L.polyline([], { color: look3().gone, weight: 9, opacity: 1, interactive: false, smoothFactor: 2 });
-    var pinsNow = [], marksNow = [], altsNow = [], plain = false;
+    var pinsNow = [], marksNow = [], altsNow = [], tagsNow = [], plain = false;
     var car = L.marker([13.7563, 100.5018], { interactive: false, zIndexOffset: 1000, icon: L.divIcon({ className: 'car', iconSize: null, html: '<i id="arrow"></i>' }) });
     base.on('tileerror', tileFailed);
     base.on('tileload', function () { tileLoaded(); if (paid()) used('tiles'); });
@@ -275,11 +279,29 @@
       mode: function () { map.dragging[headingUp && !plain ? 'disable' : 'enable'](); size(); turn(); },
       /** on: north up, not turned, free to drag, for looking a whole trip over. off: back to following the car. */
       plain: function (on) { plain = on; this.mode(); },
-      alts: function (list) {
+      /** The other ways, in grey. Tapping one calls picked(n) with its place in the list given. */
+      alts: function (list, picked) {
         for (var i = 0; i < altsNow.length; i++) altsNow[i].remove();
         altsNow = [];
-        for (i = 0; i < list.length; i++) altsNow.push(L.polyline(list[i], { color: '#7d8796', weight: 7, opacity: 0.85, lineCap: 'round', lineJoin: 'round', interactive: false, smoothFactor: 2 }).addTo(map));
+        for (i = 0; i < list.length; i++) (function (n) {
+          var l = L.polyline(list[n], { color: '#7d8796', weight: 8, opacity: 0.9, lineCap: 'round', lineJoin: 'round', interactive: !!picked, smoothFactor: 2 }).addTo(map);
+          if (picked) l.on('click', function () { picked(n); });
+          altsNow.push(l);
+        })(i);
         edge.bringToFront(); line.bringToFront();
+      },
+      /** Small labels standing on the map: each { at, text, on, tap }. */
+      tags: function (list) {
+        for (var i = 0; i < tagsNow.length; i++) tagsNow[i].remove();
+        tagsNow = [];
+        for (i = 0; i < list.length; i++) (function (t) {
+          var el = document.createElement('div');
+          el.className = 'tag' + (t.on ? ' on' : '');
+          el.appendChild(document.createTextNode(t.text));
+          var m = L.marker(t.at, { interactive: !!t.tap, zIndexOffset: t.on ? 900 : 800, icon: L.divIcon({ className: 'tagAt', iconSize: null, html: el.outerHTML }) }).addTo(map);
+          if (t.tap) m.on('click', t.tap);
+          tagsNow.push(m);
+        })(list[i]);
       },
       fit: function (pts, below) {
         if (!pts.length) return;
@@ -782,7 +804,7 @@
     route = null;
     view.route(null); view.pins([]); view.marks([]);
     $('warn').style.display = 'none'; $('lanes').style.display = 'none'; closeOpts();
-    if (preview) { preview = null; $('pv').style.display = 'none'; view.alts([]); view.plain(false); }
+    if (preview) { preview = null; $('pv').style.display = 'none'; view.alts([]); view.tags([]); document.querySelector('.keys').style.bottom = ''; view.plain(false); }
     planNo++; planning = false;
     if (!quiet) { delete saved.trip; keep(); }
     setTimeout(function () { tell(true); }, 0);
@@ -879,13 +901,28 @@
   function routeWords(r, n) {
     return far(r.dist) + (r.toll ? ' · ทางด่วน' : ' · ไม่มีค่าทาง');
   }
-  function drawPreview() {
-    var p = preview, others = [], all = [here];
-    for (var i = 0; i < p.list.length; i++) { if (i !== p.pick) others.push(p.list[i].pts); all = all.concat(p.list[i].pts); }
-    view.alts(others);
+  /** The point a given share of the way along a route: where its label stands. */
+  function pointAlong(r, share) {
+    var want = r.cum[r.cum.length - 1] * share;
+    for (var i = 1; i < r.cum.length; i++) if (r.cum[i] >= want) {
+      var t = (want - r.cum[i - 1]) / Math.max(1, r.cum[i] - r.cum[i - 1]), a = r.pts[i - 1], b = r.pts[i];
+      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    }
+    return r.pts[r.pts.length - 1];
+  }
+  function pickWay(n) { if (preview && n !== preview.pick) { preview.pick = n; drawPreview(true); } }
+  function drawPreview(keepView) {
+    var p = preview, others = [], which = [], all = [here], tags = [], SHARE = [0.5, 0.36, 0.64];      // labels at different points along, so they do not sit on each other
+    for (var i = 0; i < p.list.length; i++) {
+      if (i !== p.pick) { others.push(p.list[i].pts); which.push(i); }
+      all = all.concat(p.list[i].pts);
+      (function (n) { tags.push({ at: pointAlong(p.list[n], SHARE[n % 3]), text: lasting(p.list[n].dur), on: n === p.pick, tap: function () { pickWay(n); } }); })(i);
+    }
+    view.alts(others, function (k) { pickWay(which[k]); });
     view.route(p.list[p.pick].pts);
     view.gone([]);
     view.pins([p.place]);
+    view.tags(tags);
     var box = $('pvList');
     box.innerHTML = '';
     for (i = 0; i < p.list.length; i++) (function (r, n) {
@@ -895,14 +932,15 @@
       var sm = document.createElement('small');
       sm.appendChild(document.createTextNode(routeWords(r, n)));
       d.appendChild(sm);
-      d.onclick = function () { preview.pick = n; drawPreview(); };
+      d.onclick = function () { pickWay(n); };
       box.appendChild(d);
     })(p.list[i], i);
     $('pvName').textContent = p.place.name + (p.list[0].traffic ? '   (เวลาคิดรถติดแล้ว)' : '');
     $('pvGo').textContent = route ? 'ไปที่นี่แทน' : 'เริ่มนำทาง';
     $('pvStop').style.display = route ? '' : 'none';
     $('pv').style.display = 'block';
-    view.fit(all, $('pv').offsetHeight + 24);
+    document.querySelector('.keys').style.bottom = ($('pv').offsetHeight + 20) + 'px';      // the zoom keys stay in reach, just above the card
+    if (!keepView) view.fit(all, $('pv').offsetHeight + 24);                                // choosing another way must not undo the driver's own zooming and dragging
   }
   /** Find the ways to a place and lay them out on the map, without starting. then(preview) when shown; fail(why) otherwise. */
   function openPreview(place, then, fail) {
@@ -933,7 +971,8 @@
     if (!preview) return;
     preview = null;
     $('pv').style.display = 'none';
-    view.alts([]);
+    view.alts([]); view.tags([]);
+    document.querySelector('.keys').style.bottom = '';
     view.plain(false);
     skin();
     if (route) { view.route(route.pts); view.pins(route.stops); goneAt = -1; } else { view.route(null); view.pins([]); }
