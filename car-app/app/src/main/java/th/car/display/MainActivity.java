@@ -71,7 +71,7 @@ import java.util.Locale;
  */
 public class MainActivity extends Activity {
 
-    private static final String VERSION = "แอป 6.1";
+    private static final String VERSION = "แอป 6.2";
     private static final int[] LIMITS = {60, 80, 90, 100, 120};
     private static final int INK = 0xFFF1F5F6, INK_DIM = 0xFFB4C1C4, GLASS = 0xB80A0F12, BAR = 0xDB0A0F12, PATH_BLUE = 0xFF3A93FF, SIGN_RED = 0xFFE5483D;
 
@@ -110,6 +110,11 @@ public class MainActivity extends Activity {
         setContentView(buildScreen());
         hideSystemBars();
         note(VERSION + " · Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ") · " + Build.MODEL);
+        // Android forgets the screen-capture consent whenever the app closes. If the driver has allowed it before, renew it now:
+        // with "Don't show again" ticked in the system's dialog this passes without anything appearing.
+        if (App.prefs(this).getBoolean("grabWanted", false) && !ScreenGrab.ready()) {
+            try { startActivityForResult(((MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE)).createScreenCaptureIntent(), 8); } catch (Throwable ignored) { }
+        }
         Updater.peek(this, new Updater.Say() { @Override public void line(String text) { note(text); if (infoBox != null && infoBox.getVisibility() != View.VISIBLE) showInfo(text); } });
 
         String crash = App.prefs(this).getString("crash", null);
@@ -328,7 +333,7 @@ public class MainActivity extends Activity {
      * Float the speed card and path band over that app instead of reading the camera.
      */
     private void floatOverCameraApp() {
-        if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
+        if (!App.canOverlay(this)) {
             try {
                 startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
                 showInfo("เปิดสวิตช์ \"อนุญาตให้แสดงทับแอปอื่น\" ให้แอปจอขับขี่\nแล้วกดย้อนกลับ และกดปุ่ม ซ้อนบนแอปกล้อง อีกครั้ง");
@@ -456,8 +461,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == 8) {              // the quiet renewal at start: no words either way
+            if (result == RESULT_OK && data != null) ScreenGrab.allow(this, result, data);
+            else App.prefs(this).edit().putBoolean("grabWanted", false).apply();      // declined: stop asking at every start
+            return;
+        }
         if (request != 7) return;
-        if (result == RESULT_OK && data != null) { ScreenGrab.allow(this, result, data); showInfo(ScreenGrab.ready() ? "อนุญาตแล้ว AI ดูภาพหน้าจอได้จนกว่าจะปิดแอป\nต้องอนุญาตใหม่ทุกครั้งที่เปิดจอ" : "เริ่มการจับภาพหน้าจอไม่ได้"); }
+        if (result == RESULT_OK && data != null) { ScreenGrab.allow(this, result, data); App.prefs(this).edit().putBoolean("grabWanted", true).apply(); showInfo(ScreenGrab.ready() ? "อนุญาตแล้ว AI ดูภาพหน้าจอได้จนกว่าจะปิดแอป\nต้องอนุญาตใหม่ทุกครั้งที่เปิดจอ" : "เริ่มการจับภาพหน้าจอไม่ได้"); }
         else showInfo("ไม่ได้อนุญาตให้จับภาพหน้าจอ");
     }
 
