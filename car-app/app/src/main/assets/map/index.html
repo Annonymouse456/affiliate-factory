@@ -71,8 +71,8 @@
   .tag { position: absolute; left: -14px; top: 0; -webkit-transform: translate(-100%, -50%); transform: translate(-100%, -50%);      /* to the left of the line; slow-traffic labels stand to its right */ white-space: nowrap; padding: 4px 10px; border-radius: 12px;
     font-size: 17px; font-weight: bold; background: #fff; color: #4a5361; border: 2px solid #7d8796; box-shadow: 0 1px 5px rgba(0,0,0,.4); }
   .tag.on { background: #1766ff; color: #fff; border-color: #fff; }
-  .jam { position: absolute; left: 0; top: 0; -webkit-transform: translate(14px, -50%); transform: translate(14px, -50%); white-space: nowrap; padding: 3px 9px; border-radius: 10px;
-    font-size: 16px; font-weight: bold; color: #fff; border: 2px solid #fff; box-shadow: 0 1px 5px rgba(0,0,0,.45); }
+  .jam { position: absolute; left: 0; top: 0; -webkit-transform: translate(14px, -50%); transform: translate(14px, -50%); white-space: nowrap; padding: 2px 7px; border-radius: 9px;
+    font-size: 15px; font-weight: bold; color: #fff; border: 1px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
   .jam.m2 { background: #e87400; }
   .jam.m3 { background: #d21a15; }
   .cam { width: 30px; height: 30px; margin: -15px 0 0 -15px; }
@@ -811,7 +811,7 @@
   var jamsFor = null, jamsGone = 0;      // the route whose slow stretches are drawn, and how far along it the car is
   function jamWords(j, left) {
     var mins = Math.round(j.delay / 60);
-    return 'ติด ' + far(left == null ? j.len : left) + (mins >= 1 ? '  +' + mins + ' นาที' : '');
+    return far(left == null ? j.len : left) + (mins >= 1 ? ' +' + mins + ' นาที' : '');      // kept short for a small screen: the colour already says it is slow traffic
   }
   /**
    * Draw the slow stretches of a route and label them. Every stretch is coloured; a label is given only where there is
