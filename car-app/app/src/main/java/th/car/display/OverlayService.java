@@ -1004,6 +1004,20 @@ public class OverlayService extends Service {
                         s.append('\n');
                     }
                     if (!map.optString("next").isEmpty()) s.append("Next instruction: ").append(map.optString("next")).append(", in ").append(map.optInt("nextM")).append(" metres\n");
+                    org.json.JSONArray jams = map.optJSONArray("jams");
+                    if (map.optBoolean("traffic")) {
+                        if (jams == null || jams.length() == 0) s.append("Slow traffic on the rest of the route: none reported\n");
+                        else {
+                            s.append("Slow traffic on the rest of the route:");
+                            for (int i = 0; i < jams.length(); i++) {
+                                org.json.JSONObject j = jams.optJSONObject(i);
+                                if (j == null) continue;
+                                s.append(i > 0 ? ";" : "").append(j.optDouble("inKm") <= 0 ? " the car is in one now, " : " in " + j.optDouble("inKm") + " km, ")
+                                        .append(j.optDouble("km")).append(" km long, costing about ").append(j.optInt("delayMin")).append(" min (").append(j.optBoolean("heavy") ? "heavy" : "moderate").append(")");
+                            }
+                            s.append('\n');
+                        }
+                    }
                     s.append("Spoken turn instructions: ").append(map.optBoolean("voice") ? "on" : "muted by the driver").append('\n');
                 } else s.append("The map on this display is not guiding anywhere right now.\n");
                 if (!map.optString("previewing").isEmpty()) s.append("On the map right now, waiting for the driver to choose: a preview of the ways to ").append(map.optString("previewing")).append(" (not started).\n");

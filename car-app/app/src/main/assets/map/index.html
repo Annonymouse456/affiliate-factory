@@ -68,9 +68,13 @@
   #say { position: absolute; left: 10px; top: 10px; display: none; padding: 8px 16px; border-radius: 16px; font-size: 19px;
     background: var(--card); color: var(--ink); box-shadow: var(--shade); max-width: 80%; }
   .tagAt { width: 0; height: 0; }
-  .tag { position: absolute; left: 0; top: 0; -webkit-transform: translate(-50%, -50%); transform: translate(-50%, -50%); white-space: nowrap; padding: 4px 10px; border-radius: 12px;
+  .tag { position: absolute; left: -14px; top: 0; -webkit-transform: translate(-100%, -50%); transform: translate(-100%, -50%);      /* to the left of the line; slow-traffic labels stand to its right */ white-space: nowrap; padding: 4px 10px; border-radius: 12px;
     font-size: 17px; font-weight: bold; background: #fff; color: #4a5361; border: 2px solid #7d8796; box-shadow: 0 1px 5px rgba(0,0,0,.4); }
   .tag.on { background: #1766ff; color: #fff; border-color: #fff; }
+  .jam { position: absolute; left: 0; top: 0; -webkit-transform: translate(14px, -50%); transform: translate(14px, -50%); white-space: nowrap; padding: 3px 9px; border-radius: 10px;
+    font-size: 16px; font-weight: bold; color: #fff; border: 2px solid #fff; box-shadow: 0 1px 5px rgba(0,0,0,.45); }
+  .jam.m2 { background: #e87400; }
+  .jam.m3 { background: #d21a15; }
   .cam { width: 30px; height: 30px; margin: -15px 0 0 -15px; }
   #lanes { position: absolute; left: 10px; top: 106px; display: none; padding: 5px 6px; border-radius: 14px; background: var(--band); box-shadow: var(--shade); white-space: nowrap; }
   #lanes span { display: inline-block; min-width: 40px; height: 44px; margin: 0 2px; padding: 0 2px; border-radius: 9px; color: rgba(255,255,255,.4); text-align: center; }
@@ -220,7 +224,7 @@
     var edge = L.polyline([], { color: look3().edge, weight: 15, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false, smoothFactor: 2 });
     var line = L.polyline([], { color: look3().way, weight: 9, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false, smoothFactor: 2 });
     var done = L.polyline([], { color: look3().gone, weight: 9, opacity: 1, interactive: false, smoothFactor: 2 });
-    var pinsNow = [], marksNow = [], altsNow = [], tagsNow = [], plain = false;
+    var pinsNow = [], marksNow = [], altsNow = [], tagsNow = [], jamsNow = [], jamTagsNow = [], plain = false;
     var car = L.marker([13.7563, 100.5018], { interactive: false, zIndexOffset: 1000, icon: L.divIcon({ className: 'car', iconSize: null, html: '<i id="arrow"></i>' }) });
     base.on('tileerror', tileFailed);
     base.on('tileload', function () { tileLoaded(); if (paid()) used('tiles'); });
@@ -291,6 +295,25 @@
         edge.bringToFront(); line.bringToFront();
       },
       /** Small labels standing on the map: each { at, text, on, tap }. */
+      /** Slow stretches drawn over the route line: orange for moderate, red for heavy. */
+      jams: function (list) {
+        for (var i = 0; i < jamsNow.length; i++) jamsNow[i].remove();
+        jamsNow = [];
+        for (i = 0; i < list.length; i++) jamsNow.push(L.polyline(list[i].pts, { color: list[i].m >= 3 ? '#e0201b' : '#ff8a00', weight: 9, opacity: 1, lineCap: 'butt', interactive: false, smoothFactor: 2 }).addTo(map));
+      },
+      jamTags: function (list) {
+        for (var i = 0; i < jamTagsNow.length; i++) jamTagsNow[i].remove();
+        jamTagsNow = [];
+        for (i = 0; i < list.length; i++) {
+          var el = document.createElement('div');
+          el.className = 'jam m' + list[i].m;
+          el.appendChild(document.createTextNode(list[i].text));
+          jamTagsNow.push(L.marker(list[i].at, { interactive: false, zIndexOffset: 700, icon: L.divIcon({ className: 'tagAt', iconSize: null, html: el.outerHTML }) }).addTo(map));
+        }
+      },
+      /** How many screen pixels apart two places are at the present zoom. */
+      span: function (a, b) { var z = map.getZoom(), p = map.project(a, z), q = map.project(b, z); return Math.sqrt((p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y)); },
+      onZoom: function (cb) { map.on('zoomend', cb); },
       tags: function (list) {
         for (var i = 0; i < tagsNow.length; i++) tagsNow[i].remove();
         tagsNow = [];
@@ -537,6 +560,14 @@
         for (e = 0; e < r.steps.length; e++) r.steps[e].at = r.steps[e].point != null && r.cum[r.steps[e].point] != null ? r.cum[r.steps[e].point] : r.steps[e].at * k;
         for (e = 0; e < r.ends.length; e++) r.ends[e] = r.endPts && r.cum[r.endPts[e]] != null ? r.cum[r.endPts[e]] : r.ends[e] * k;
         r.dist = whole;
+        var js = r.jams || [], kept = [];
+        for (e = 0; e < js.length; e++) {
+          var j = js[e];
+          if (r.cum[j.a] == null || r.cum[j.b] == null || j.b <= j.a) continue;
+          j.from = r.cum[j.a]; j.to = r.cum[j.b]; j.len = j.to - j.from; j.pts = r.pts.slice(j.a, j.b + 1);
+          if (j.len >= 80) kept.push(j);
+        }
+        r.jams = kept;
       }
       list.sort(function (a, b) { return a.dur - b.dur; });
       ok(list[0], list);
@@ -568,15 +599,17 @@
     if (!key) return osrm(!!saved.noToll);
     var tomtom = function (lanes) {
       used('calls');
-      get(T + '/routing/1/calculateRoute/' + from[0] + ',' + from[1] + chain(':', false) + '/json?key=' + key + '&traffic=true&travelMode=car&instructionsType=text&language=th-TH&sectionType=tollRoad'
+      get(T + '/routing/1/calculateRoute/' + from[0] + ',' + from[1] + chain(':', false) + '/json?key=' + key + '&traffic=true&travelMode=car&instructionsType=text&language=th-TH&sectionType=tollRoad&sectionType=traffic'
           + (lanes ? '&sectionType=lanes' : '') + (choices ? '&maxAlternatives=2' : '') + (saved.noToll ? '&avoid=tollRoads' : ''), function (j) {
         var list = [], rs = j.routes || [];
         for (var n = 0; n < rs.length; n++) {
-          var rt = rs[n], pts = [], l, i, ins = (rt.guidance || {}).instructions || [], steps = [], secs = rt.sections || [], toll = false;
+          var rt = rs[n], pts = [], l, i, ins = (rt.guidance || {}).instructions || [], steps = [], secs = rt.sections || [], toll = false, jams = [];
           for (l = 0; l < rt.legs.length; l++) for (i = 0; i < rt.legs[l].points.length; i++) pts.push([rt.legs[l].points[i].latitude, rt.legs[l].points[i].longitude]);
           for (i = 0; i < ins.length; i++) steps.push({ text: ins[i].message, at: ins[i].routeOffsetInMeters, kind: tomtomKind(ins[i].maneuver), point: ins[i].pointIndex });
           for (i = 0; i < secs.length; i++) {
             var sec = secs[i], type = String(sec.sectionType || '');
+            // a slow stretch: where it starts and ends along the line, how much time it costs, and how bad (2 moderate, 3 and up heavy)
+            if (type === 'TRAFFIC' && sec.magnitudeOfDelay >= 2 && String(sec.simpleCategory || 'JAM') === 'JAM') jams.push({ a: sec.startPointIndex, b: sec.endPointIndex, m: sec.magnitudeOfDelay >= 3 ? 3 : 2, delay: sec.delayInSeconds || 0 });
             if (type.indexOf('TOLL') >= 0) toll = true;
             if (type !== 'LANES' || !sec.lanes) continue;
             for (var k = 0; k < steps.length; k++) {      // lane details belong to the first turn at or just after the stretch they cover
@@ -587,7 +620,7 @@
           }
           var ends = [], endPts = [], run = 0, count = 0;
           for (l = 0; l < rt.legs.length; l++) { run += (rt.legs[l].summary || {}).lengthInMeters || 0; ends.push(run); count += rt.legs[l].points.length; endPts.push(count - 1); }
-          list.push({ traffic: true, dist: rt.summary.lengthInMeters, dur: rt.summary.travelTimeInSeconds, pts: pts, steps: steps, ends: ends, endPts: endPts, toll: toll });
+          list.push({ traffic: true, dist: rt.summary.lengthInMeters, dur: rt.summary.travelTimeInSeconds, pts: pts, steps: steps, ends: ends, endPts: endPts, toll: toll, jams: jams });
         }
         if (!list.length) return osrm(!!saved.noToll);
         finish(list);
@@ -647,6 +680,9 @@
       o.arrive = ('0' + there.getHours()).slice(-2) + ':' + ('0' + there.getMinutes()).slice(-2);
       o.toll = !!route.toll; o.traffic = !!route.traffic;
       if (nextNow) { o.next = nextNow.text; o.nextM = Math.round(nextNow.d); }
+      var gone = route.dist - leftNow, js = route.jams || [];
+      o.jams = [];
+      for (i = 0; i < js.length && o.jams.length < 4; i++) if (js[i].to > gone) o.jams.push({ inKm: Math.max(0, Math.round((js[i].from - gone) / 100) / 10), km: Math.round(js[i].len / 100) / 10, delayMin: Math.round(js[i].delay / 60), heavy: js[i].m >= 3 });
     }
     try { host.trip(JSON.stringify(o)); } catch (e) { }
   }
@@ -714,6 +750,7 @@
     else speak((stops.length > 1 ? 'เริ่มนำทาง แวะ ' + stops[0].name + ' แล้วไป ' : 'เริ่มนำทางไป ') + last.name + ' ระยะทาง ' + farWords(r.dist) + ' ใช้เวลาประมาณ ' + lasting(r.dur)
       + (r.toll ? ' เส้นทางนี้มีค่าผ่านทาง' : ''));
     cameras(r);
+    jamsDrawn = Date.now(); showJams(r, 0);
     leftNow = r.dist; nextNow = null;
     progress();
     tell(true);
@@ -769,6 +806,53 @@
     if (!near.told && Date.now() - spokeAt > 5000) { near.told = true; speak('ข้างหน้ามีกล้องจับความเร็ว อีก ' + farWords(d) + (near.limit ? ' จำกัดความเร็ว ' + near.limit : '')); }
   }
 
+  // ---------------------------------------------------------------- slow traffic on the way: how long each stretch is, and what it costs
+
+  var jamsFor = null, jamsGone = 0;      // the route whose slow stretches are drawn, and how far along it the car is
+  function jamWords(j, left) {
+    var mins = Math.round(j.delay / 60);
+    return 'ติด ' + far(left == null ? j.len : left) + (mins >= 1 ? '  +' + mins + ' นาที' : '');
+  }
+  /**
+   * Draw the slow stretches of a route and label them. Every stretch is coloured; a label is given only where there is
+   * room for it at the present zoom: the stretch must be long enough on screen, and clear of the label before it.
+   * Zoomed out over a long trip that leaves only the big ones; zoom in on a red stretch and its label appears.
+   */
+  function showJams(r, gone) {
+    if (r !== undefined) { jamsFor = r; jamsGone = gone || 0; }
+    var list = jamsFor ? jamsFor.jams || [] : [], ahead = [], labels = [];
+    for (var i = 0; i < list.length; i++) if (list[i].to > jamsGone + 30) ahead.push(list[i]);
+    view.jams(ahead);
+    // The costliest stretches get first claim on the space. One long enough on screen is always labelled; a short one is
+    // labelled only if it costs real time and few labels are up, so an overview of a long trip shows its worst few, not a crowd.
+    var order = ahead.slice().sort(function (x, y) { return y.delay - x.delay; }), small = 0;
+    for (i = 0; i < order.length; i++) {
+      var j = order[i], inside = j.from < jamsGone, mid = j.pts[Math.floor(j.pts.length / 2)];
+      var big = view.span(j.pts[0], j.pts[j.pts.length - 1]) >= 34 || inside, crowded = false;
+      if (!big && (j.delay < 180 || small >= 3)) continue;
+      for (var k = 0; k < labels.length; k++) if (view.span(labels[k].at, mid) < 76) crowded = true;
+      if (crowded) continue;
+      if (!big) small++;
+      labels.push({ at: mid, m: j.m, text: jamWords(j, inside ? j.to - jamsGone : null) });
+    }
+    view.jamTags(labels);
+  }
+  /** While guiding: keep the labels current, and say a slow stretch aloud once, shortly before reaching it. */
+  var jamsDrawn = 0;
+  function watchJams(gone) {
+    var list = route.jams || [];
+    if (!list.length) return;
+    if (!preview && Date.now() - jamsDrawn > 8000) { jamsDrawn = Date.now(); showJams(route, gone); }
+    for (var i = 0; i < list.length; i++) {
+      var j = list[i], d = j.from - gone;
+      if (j.told || d < 0 || d > 1500 || Date.now() - spokeAt < 5000) continue;
+      j.told = true;
+      var mins = Math.round(j.delay / 60);
+      speak('ข้างหน้ารถติด ' + farWords(j.len) + (mins >= 1 ? ' ช้ากว่าปกติ ' + mins + ' นาที' : ''));
+      break;
+    }
+  }
+
   // ---------------------------------------------------------------- lanes at the coming turn
 
   var TILT = { 'left': -90, 'slight left': -45, 'sharp left': -135, 'straight': 0, 'through': 0, 'none': 0, 'slight right': 45, 'right': 90, 'sharp right': 135,
@@ -802,7 +886,7 @@
 
   function clear(quiet) {
     route = null;
-    view.route(null); view.pins([]); view.marks([]);
+    view.route(null); view.pins([]); view.marks([]); showJams(null);
     $('warn').style.display = 'none'; $('lanes').style.display = 'none'; closeOpts();
     if (preview) { preview = null; $('pv').style.display = 'none'; view.alts([]); view.tags([]); document.querySelector('.keys').style.bottom = ''; view.plain(false); }
     planNo++; planning = false;
@@ -855,6 +939,7 @@
     showLanes(next.lanes, next.at - gone);
     announce(next, next.at - gone);
     watchCameras(gone);
+    watchJams(gone);
   }
 
   /** Called by the app when the co-pilot is asked to guide somewhere. Answers through Host.result. */
@@ -923,6 +1008,7 @@
     view.gone([]);
     view.pins([p.place]);
     view.tags(tags);
+    showJams(p.list[p.pick], 0);
     var box = $('pvList');
     box.innerHTML = '';
     for (i = 0; i < p.list.length; i++) (function (r, n) {
@@ -975,7 +1061,7 @@
     document.querySelector('.keys').style.bottom = '';
     view.plain(false);
     skin();
-    if (route) { view.route(route.pts); view.pins(route.stops); goneAt = -1; } else { view.route(null); view.pins([]); }
+    if (route) { view.route(route.pts); view.pins(route.stops); goneAt = -1; jamsDrawn = 0; showJams(route, route.cum[at] || 0); } else { view.route(null); view.pins([]); showJams(null); }
     refollow();
   }
   /** Start from what is being looked over: the chosen way as the new trip, or the place as a stop on the trip under way. */
@@ -1095,6 +1181,7 @@
     clearTimeout(freeTimer);
     freeTimer = setTimeout(refollow, 20000);
   });
+  view.onZoom(function () { showJams(); });
   window.addEventListener('resize', function () { view.resize(); });
 
   function resolve(query, ok, fail) {              // a saved place, plain coordinates, or a search
