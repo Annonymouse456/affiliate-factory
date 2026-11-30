@@ -573,6 +573,15 @@ public class OverlayService extends Service {
         } });
         pathKey = option(settings, new Runnable() { @Override public void run() { settings.setVisibility(View.GONE); prefs.edit().putBoolean("pathOn", true).apply(); setCameraMode(true); nudges.setVisibility(View.VISIBLE); } });
         LinearLayout last = new LinearLayout(this);
+        optionIn(last, "ปรับเสียง", new Runnable() { @Override public void run() {
+            // The dashboard covers the whole screen, so step aside to the small strip first; the unit's sound screen then shows underneath.
+            settings.setVisibility(View.GONE);
+            setCameraMode(true);
+            new Thread(new Runnable() { @Override public void run() {
+                final String said = SoundPanel.open(OverlayService.this);
+                ui.post(new Runnable() { @Override public void run() { note(said, 8000); } });
+            } }).start();
+        } });
         optionIn(last, "ปิดจอซ้อน", new Runnable() { @Override public void run() { stopSelf(); } });
         optionIn(last, "เสร็จ", new Runnable() { @Override public void run() { settings.setVisibility(View.GONE); } });
         settings.addView(last, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, unit * 8));
