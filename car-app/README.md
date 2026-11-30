@@ -1,8 +1,9 @@
 # Car display app
 
-Android app for a head unit: live picture from a USB (UVC) dashcam, speed from GPS, a tappable
-speed-limit sign and a planned-path overlay. It exists because the browser on the head unit cannot
-see the USB dashcam, so the web version in `../car/` cannot show a live picture.
+Android app for a car head unit: a dashboard drawn over the unit's dashcam app, with speed from GPS,
+a map with live traffic and turn-by-turn guidance, the phone's music, a voice co-pilot, call
+handling and a phone remote. It began because the browser on the head unit cannot see the USB
+dashcam, so the web version in `../car/` cannot show a live picture.
 
 ## Build
 
@@ -22,15 +23,43 @@ An APK signed with a different key will not install over an existing one; uninst
 The head unit's dashcam is a vendor USB storage device, not a camera, so its picture cannot be read.
 "ซ้อนบนแอปกล้อง" starts `OverlayService`, which draws over the dashcam app in one of two layouts:
 
-- **Dashboard** covers the screen except for a window cut into it, through which the dashcam app
-  shows. Large speed, the limit sign, the road name, the phone's music with its controls, the
-  co-pilot button, a menu and a full-camera key. The window shows that region of the dashcam
-  picture as is; it is not a scaled-down copy of the whole frame.
-- **Camera** leaves the dashcam app filling the screen with a small strip (speed, limit, co-pilot,
-  back to dashboard) and the optional lane band.
+- **Dashboard** covers the screen. Left column: time, date and a brightness key; the speed dial with
+  the road name; the phone's music with its controls; the co-pilot key, the menu and a camera key.
+  The right side is the map, top to bottom.
+- **Camera** leaves the dashcam app filling the screen with a small strip (speed, co-pilot, back to
+  the dashboard) and the optional lane band. The camera key and incoming calls switch to it.
 
-The menu holds the over-speed tone, the map lookup, the automatic road briefing, starting with the
-head unit, and shaping the lane band. Button faces are drawn in code by `IconView`.
+The menu holds the colour theme, the co-pilot's voice, the over-speed tone, the road-name lookup,
+the automatic road briefing, starting with the head unit, the phone remote, the lane band, and a
+key that opens the head unit's own sound settings. Button faces are drawn in code by `IconView`.
+
+## Map
+
+`MapService` runs in its own process (`:map`) and shows `assets/map/index.html` in a web view laid
+over the dashboard's map space; a failing web engine then cannot take the display down. The two
+processes talk in small messages (`Messenger`). The page is written in ES5 for the head unit's old
+web engine (Chrome 63) and draws with Leaflet.
+
+- Tiles, live traffic, search and routing come from TomTom when a key is set; without one, or when
+  the key is refused, Esri street tiles, Photon and OSRM stand in. Failed tiles are retried until
+  the internet returns.
+- Choosing a place shows a preview: the whole trip with up to three ways (time, distance, tolls),
+  then go, add as a stop, or cancel. While guiding: a turn band, lane arrows where known, a trip
+  card, stops, re-planning when off the route, speed cameras from OpenStreetMap, spoken turn
+  instructions (`NavVoice`), and the trip is resumed after the engine has been off.
+- Home, work, favourites and recent places are kept by the page through the app (`Host.load/save`).
+- The page reports the place by name and the state of the trip, which is passed to the co-pilot.
+
+## Phone remote
+
+`PhoneAsk` serves a remote-control page on the hotspot network (port 8766), opened by a QR code
+shown from the menu: music keys and volume, a destination or stop (typed, or a link shared from a
+maps app, read by `PlaceLink`), and questions for the co-pilot. A four-digit code guards it.
+
+## Updating
+
+`Updater` reads `../car/version.txt` and downloads `../car/app.apk?v=<build>`, then opens the
+installer. Publish both files together: the APK and the build number it carries.
 
 ## Voice co-pilot
 
