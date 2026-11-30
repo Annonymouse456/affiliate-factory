@@ -727,6 +727,17 @@ public class OverlayService extends Service {
     }
 
     /** Ask the map to find a place and draw the way there. Waits for its answer; null when the map is not running. Not for the main thread. */
+    /** Run one of the map page's car.* calls and wait for its JSON answer; null when the map is not running. Not for the main thread. */
+    private String callMap(String script) {
+        if (mapOut == null || mapGaveUp) return null;
+        mapAnswers.clear();
+        ui.post(new Runnable() { @Override public void run() { if (cameraMode) setCameraMode(false); settings.setVisibility(View.GONE); syncMap(); } });
+        Bundle b = new Bundle();
+        b.putString("script", script);
+        toMap(MapService.CALL, b);
+        try { return mapAnswers.poll(30, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException e) { return null; }
+    }
+
     private String guideOnMap(String destination) {
         if (mapOut == null || mapGaveUp) return null;
         mapAnswers.clear();
@@ -995,6 +1006,7 @@ public class OverlayService extends Service {
                     if (!map.optString("next").isEmpty()) s.append("Next instruction: ").append(map.optString("next")).append(", in ").append(map.optInt("nextM")).append(" metres\n");
                     s.append("Spoken turn instructions: ").append(map.optBoolean("voice") ? "on" : "muted by the driver").append('\n');
                 } else s.append("The map on this display is not guiding anywhere right now.\n");
+                if (!map.optString("previewing").isEmpty()) s.append("On the map right now, waiting for the driver to choose: a preview of the ways to ").append(map.optString("previewing")).append(" (not started).\n");
                 org.json.JSONArray known = map.optJSONArray("names");
                 if (known != null && known.length() > 0) {
                     s.append("Places the driver has saved or recently went to: ");
@@ -1015,6 +1027,7 @@ public class OverlayService extends Service {
             ui.post(new Runnable() { @Override public void run() { prefs.edit().putBoolean("pathOn", visible).apply(); showPath(); } });
         }
         @Override public String guide(String destination) { return guideOnMap(destination); }
+        @Override public String mapCall(String script) { return callMap(script); }
         @Override public String mapJson() { org.json.JSONObject map = mapState; return map == null || mapGaveUp ? null : map.toString(); }
         @Override public String names() {
             org.json.JSONObject map = mapState;

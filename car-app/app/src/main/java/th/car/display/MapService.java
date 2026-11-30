@@ -37,7 +37,7 @@ import java.util.Locale;
  */
 public class MapService extends Service {
 
-    static final int PLACE = 1, CONFIG = 2, FIX = 3, GO = 4, CLEAR = 5;      // dashboard -> map
+    static final int PLACE = 1, CONFIG = 2, FIX = 3, GO = 4, CLEAR = 5, CALL = 6;      // dashboard -> map
     static final int RESULT = 10, STATUS = 11, SPEAK = 12, TRIP = 13;                                 // map -> dashboard: the page's answer as JSON text; a line about how the map is doing
 
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -76,6 +76,11 @@ public class MapService extends Service {
                     if (ready) run(script); else waitingGo = script;
                 }
                 else if (m.what == CLEAR) run("car.clear()");
+                else if (m.what == CALL) {           // any of the page's car.* calls that answer through Host.result; held, like GO, until the page can take it
+                    String script = b.getString("script", "");
+                    if (frame == null) build(radiusNow);
+                    if (ready) run(script); else waitingGo = script;
+                }
             } catch (Throwable ignored) { }
         }
     });

@@ -43,6 +43,7 @@ final class Assistant {
         void setLimit(int kmh);
         void setPath(boolean visible);
         boolean endGuide();                // stop guiding on the built-in map; false when it was not guiding
+        String mapCall(String script);     // run one of the map page's car.* calls; its JSON answer, or null with no map
         String mapJson();                  // the map's last account of the place and the trip, or null
         String names();                    // place names likely to be spoken on this drive, for the speech recogniser
         String guide(String destination);  // draw the way on the built-in map; the map's JSON answer, or null when there is no map
@@ -440,6 +441,24 @@ final class Assistant {
             NowPlaying.get().press(key);
             hadMusic = false;                // the driver has just taken charge of the music: do not start it again afterwards
             return "Sent " + action + " to the phone.";
+        }
+        if ("find_places".equals(name) || "preview_route".equals(name) || "start_navigation".equals(name) || "close_preview".equals(name)) {
+            if (c == null) return "The display overlay is not running.";
+            String script = "find_places".equals(name) ? "car.search(" + JSONObject.quote(input.optString("query").trim()) + ")"
+                    : "preview_route".equals(name) ? "car.preview(" + JSONObject.quote(input.optString("destination").trim()) + ")"
+                    : "start_navigation".equals(name) ? "car.begin(" + input.optInt("option", 0) + "," + (input.optBoolean("as_stop") ? "true" : "false") + ")"
+                    : "car.dismiss()";
+            String answer = c.mapCall(script);
+            if (answer == null) return "The map on this display is not running, so this could not be done.";
+            JSONObject j = new JSONObject(answer);
+            if (!j.optBoolean("ok")) {
+                String why = j.optString("why");
+                return why.contains("gps") ? "There is no GPS position yet, so routes cannot be planned. Ask the driver to wait for the signal."
+                        : why.startsWith("place") || why.contains("not found") ? "No place by that name was found. Try other words, add the district or province, or ask the driver to say it again."
+                        : why.contains("nothing is being previewed") ? "No route is being previewed. Use preview_route first, or navigate_to to start directly."
+                        : "The map could not do that (" + why + "). The head unit may have no internet.";
+            }
+            return "Map answered: " + j.toString();
         }
         if ("end_navigation".equals(name)) return c == null ? "The display overlay is not running." : c.endGuide() ? "Guiding has been stopped and the route removed from the map." : "The map was not guiding anywhere.";
         if ("navigate_to".equals(name)) return navigate(input.optString("destination").trim(), input.optBoolean("as_stop"));
