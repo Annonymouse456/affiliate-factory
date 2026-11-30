@@ -343,6 +343,7 @@ public class OverlayService extends Service {
         showPath();
         syncMap();
         applyGlow();
+        ui.post(drift);
     }
 
     /** The lane band belongs to the full camera picture only. */
@@ -450,6 +451,25 @@ public class OverlayService extends Service {
             applyGlow();
         } });
         place(dash, glowKey, cardL + cardW - u * 14, u * 1.8f, u * 14, u * 6.5f);
+
+        // Light that moves: three soft pools of the theme's colours drifting slowly behind the left column. Each is drawn once into its
+        // own layer, and only its position and strength change, a few times a second, so the graphics chip slides a ready-made picture
+        // rather than painting a new one. They sit behind the dial and cards; the map covers the right of the screen anyway.
+        lights = new View[3];
+        float pool = H * 0.95f;
+        float[][] home = {{leftW * 0.05f - pool / 2, H * 0.10f - pool / 2}, {leftW * 0.85f - pool / 2, H * 0.55f - pool / 2}, {leftW * 0.25f - pool / 2, H * 0.98f - pool / 2}};
+        for (int i = 0; i < lights.length; i++) {
+            GradientDrawable glowing = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{(t[i] & 0x00FFFFFF) | 0x8A000000, (t[i] & 0x00FFFFFF) | 0x33000000, t[i] & 0x00FFFFFF});
+            glowing.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+            glowing.setGradientRadius(pool / 2);
+            glowing.setDither(true);
+            View light = new View(this);
+            light.setBackground(glowing);
+            light.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+            light.setVisibility(prefs.getBoolean("drift", true) ? View.VISIBLE : View.GONE);
+            place(dash, light, home[i][0], home[i][1], pool, pool);
+            lights[i] = light;
+        }
 
         gauge = new GaugeView(this, t);
         gauge.setLimit(limit);
@@ -577,7 +597,11 @@ public class OverlayService extends Service {
         phoneKey = option(settings, new Runnable() { @Override public void run() { settings.setVisibility(View.GONE); showRemoteCode(); } });
         pathKey = option(settings, new Runnable() { @Override public void run() { settings.setVisibility(View.GONE); prefs.edit().putBoolean("pathOn", true).apply(); setCameraMode(true); nudges.setVisibility(View.VISIBLE); } });
         LinearLayout last = new LinearLayout(this);
-        optionIn(last, "ปรับเสียง", new Runnable() { @Override public void run() {
+        optionIn(last, prefs.getBoolean("drift", true) ? "แสงขยับ \u2713" : "แสงนิ่ง", new Runnable() { @Override public void run() {
+            prefs.edit().putBoolean("drift", !prefs.getBoolean("drift", true)).apply();
+            ui.post(new Runnable() { @Override public void run() { restyle(); } });          // rebuilt, so the key's own label and the lights follow the new choice
+        } });
+        optionIn(last, "เสียง", new Runnable() { @Override public void run() {
             // The dashboard covers the whole screen, so step aside to the small strip first; the unit's sound screen then shows underneath.
             settings.setVisibility(View.GONE);
             setCameraMode(true);
@@ -586,7 +610,7 @@ public class OverlayService extends Service {
                 ui.post(new Runnable() { @Override public void run() { note(said, 8000); } });
             } }).start();
         } });
-        optionIn(last, "ปิดจอซ้อน", new Runnable() { @Override public void run() { stopSelf(); } });
+        optionIn(last, "ปิดจอ", new Runnable() { @Override public void run() { stopSelf(); } });
         optionIn(last, "เสร็จ", new Runnable() { @Override public void run() { settings.setVisibility(View.GONE); } });
         settings.addView(last, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, unit * 8));
         settings.setVisibility(View.GONE);
@@ -949,6 +973,25 @@ public class OverlayService extends Service {
         ui.postDelayed(remoteOff, 180000);
     }
 
+    private View[] lights;
+    private float lightClock;
+    /** Move the pools of light a little. Eleven times a second is enough for something this slow, and stops altogether when the dashboard is not showing. */
+    private final Runnable drift = new Runnable() {
+        @Override public void run() {
+            ui.removeCallbacks(this);
+            if (lights == null || !dashShown || cameraMode || hidden || !prefs.getBoolean("drift", true)) return;
+            lightClock += 0.09f;
+            float reach = unit * 16f;
+            for (int i = 0; i < lights.length; i++) {
+                float a = lightClock * (0.21f + i * 0.07f) + i * 2.1f, b = lightClock * (0.17f + i * 0.05f) + i * 1.3f;
+                lights[i].setTranslationX((float) Math.sin(a) * reach);
+                lights[i].setTranslationY((float) Math.cos(b) * reach * 0.8f);
+                lights[i].setAlpha(0.62f + 0.38f * (float) Math.sin(lightClock * (0.13f + i * 0.04f) + i));
+            }
+            ui.postDelayed(this, 90);
+        }
+    };
+
     private final Runnable noteOff = new Runnable() { @Override public void run() { note(null); } };
 
     /** A notice from the display, over the dial on the dashboard and under the strip in camera view. It goes away by itself. */
@@ -1068,7 +1111,7 @@ public class OverlayService extends Service {
             return was;
         }
         @Override public void hideOverlay(final boolean hide) {       // so a screen frame shows the whole camera picture
-            ui.post(new Runnable() { @Override public void run() { hidden = hide; dash.setVisibility(hide ? View.INVISIBLE : View.VISIBLE); strip.setVisibility(hide ? View.INVISIBLE : View.VISIBLE); showPath(); syncMap(); } });
+            ui.post(new Runnable() { @Override public void run() { hidden = hide; dash.setVisibility(hide ? View.INVISIBLE : View.VISIBLE); strip.setVisibility(hide ? View.INVISIBLE : View.VISIBLE); showPath(); syncMap(); ui.post(drift); } });
         }
     };
 
