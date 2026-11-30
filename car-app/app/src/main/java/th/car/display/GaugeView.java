@@ -110,6 +110,12 @@ public class GaugeView extends View {
             c.drawArc(oval, START, fill, false, glow);
             c.drawArc(oval, START, fill, false, arc);
         }
+        if (fill > 0.5f) {                                    // a bright bead at the end of the arc, like the head of a comet
+            double ta = Math.toRadians(START + fill);
+            float tx = cx + (float) Math.cos(ta) * r, ty = cy + (float) Math.sin(ta) * r;
+            dot.setColor(over ? 0x55FF5A4F : (theme[2] & 0x00FFFFFF) | 0x55000000); c.drawCircle(tx, ty, stroke * 1.25f, dot);
+            dot.setColor(0xFFFFFFFF); c.drawCircle(tx, ty, stroke * 0.36f, dot);
+        }
         if (limit > 0) {                                      // the warning speed, marked on the dial when one is set
             double la = Math.toRadians(START + SWEEP * Math.min(MAX, limit) / MAX);     // the set limit, marked on the dial
             float lx = cx + (float) Math.cos(la) * r, ly = cy + (float) Math.sin(la) * r;

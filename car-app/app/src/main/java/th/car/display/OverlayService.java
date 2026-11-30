@@ -336,6 +336,7 @@ public class OverlayService extends Service {
                             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT);
                     windows.addView(dash, at);
                     dashShown = true;
+                    arrive();
                 }
                 nudges.setVisibility(View.GONE);
             }
@@ -443,6 +444,8 @@ public class OverlayService extends Service {
         dateD.setPadding(unit * 2, 0, 0, Math.round(u * 0.7f));
         when.addView(dateD);
         place(dash, when, cardL + u, u * 1.2f, cardW - u * 16, u * 7.5f);
+        arrivals.clear();
+        arrivals.add(when);
         glowKey = text("", 2.7f, INK, true);                          // each tap is one step darker, then back to full
         glowKey.setGravity(Gravity.CENTER);
         glowKey.setBackground(round(0x24FFFFFF, u * 2));
@@ -451,22 +454,26 @@ public class OverlayService extends Service {
             applyGlow();
         } });
         place(dash, glowKey, cardL + cardW - u * 14, u * 1.8f, u * 14, u * 6.5f);
+        springy(glowKey);
 
         // Light that moves: three soft pools of the theme's colours drifting slowly behind the left column. Each is drawn once into its
         // own layer, and only its position and strength change, a few times a second, so the graphics chip slides a ready-made picture
         // rather than painting a new one. They sit behind the dial and cards; the map covers the right of the screen anyway.
         lights = new View[3];
+        lightPaint = new GradientDrawable[3];
+        lightsWear = null;
         float pool = H * 0.95f;
         float[][] home = {{leftW * 0.05f - pool / 2, H * 0.10f - pool / 2}, {leftW * 0.85f - pool / 2, H * 0.55f - pool / 2}, {leftW * 0.25f - pool / 2, H * 0.98f - pool / 2}};
         for (int i = 0; i < lights.length; i++) {
-            GradientDrawable glowing = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{(t[i] & 0x00FFFFFF) | 0x8A000000, (t[i] & 0x00FFFFFF) | 0x33000000, t[i] & 0x00FFFFFF});
+            GradientDrawable glowing = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, pool(t[i]));
+            lightPaint[i] = glowing;
             glowing.setGradientType(GradientDrawable.RADIAL_GRADIENT);
             glowing.setGradientRadius(pool / 2);
             glowing.setDither(true);
             View light = new View(this);
             light.setBackground(glowing);
             light.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-            light.setVisibility(prefs.getBoolean("drift", true) ? View.VISIBLE : View.GONE);
+            light.setVisibility(lightMode() < 2 ? View.VISIBLE : View.GONE);
             place(dash, light, home[i][0], home[i][1], pool, pool);
             lights[i] = light;
         }
@@ -474,6 +481,7 @@ public class OverlayService extends Service {
         gauge = new GaugeView(this, t);
         gauge.setLimit(limit);
         place(dash, gauge, (leftW - u * 40) / 2f + u, u * 9.2f, u * 40, u * 40);
+        arrivals.add(gauge);
 
         // a notice from the display itself (a problem, an address to type): shown over the dial for a short while. The co-pilot's answers are spoken, not shown.
         noteD = text("", 2.8f, INK, false);
@@ -530,6 +538,7 @@ public class OverlayService extends Service {
         playD = roundKey(keys, IconView.PLAY, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, 12, t);
         roundKey(keys, IconView.NEXT, KeyEvent.KEYCODE_MEDIA_NEXT, 10, null);
         place(dash, music, cardL, musicTop, cardW, musicTall);
+        arrivals.add(music);
 
         // bottom row: the co-pilot, then the menu and full-camera keys
         float top = u * 83, tall = H - top - u * 3, keyW = u * 12.5f, gap = u * 1.5f;
@@ -547,13 +556,16 @@ public class OverlayService extends Service {
         ai.addView(aiLabel, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         ai.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { Assistant.get().tap(); } });
         place(dash, ai, cardL, top, cardW - (keyW + gap) * 2, tall);
+        arrivals.add(ai); springy(ai);
 
         IconView menu = new IconView(this, IconView.MENU, INK, 0x24FFFFFF, false);
         menu.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { settings.setVisibility(settings.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE); syncMap(); } });
         place(dash, menu, cardL + cardW - keyW * 2 - gap, top, keyW, tall);
+        arrivals.add(menu); springy(menu);
         IconView full = new IconView(this, IconView.CAMERA, INK, 0x24FFFFFF, false);
         full.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { setCameraMode(true); } });
         place(dash, full, cardL + cardW - keyW, top, keyW, tall);
+        arrivals.add(full); springy(full);
 
         place(dash, noteD, cardL, u * 9.2f, cardW, u * 39.5f);
 
@@ -597,8 +609,8 @@ public class OverlayService extends Service {
         phoneKey = option(settings, new Runnable() { @Override public void run() { settings.setVisibility(View.GONE); showRemoteCode(); } });
         pathKey = option(settings, new Runnable() { @Override public void run() { settings.setVisibility(View.GONE); prefs.edit().putBoolean("pathOn", true).apply(); setCameraMode(true); nudges.setVisibility(View.VISIBLE); } });
         LinearLayout last = new LinearLayout(this);
-        optionIn(last, prefs.getBoolean("drift", true) ? "แสงขยับ \u2713" : "แสงนิ่ง", new Runnable() { @Override public void run() {
-            prefs.edit().putBoolean("drift", !prefs.getBoolean("drift", true)).apply();
+        optionIn(last, lightMode() == 0 ? "แสงตามเพลง" : lightMode() == 1 ? "แสงตามธีม" : "แสงนิ่ง", new Runnable() { @Override public void run() {
+            prefs.edit().putInt("lightMode", (lightMode() + 1) % 3).apply();
             ui.post(new Runnable() { @Override public void run() { restyle(); } });          // rebuilt, so the key's own label and the lights follow the new choice
         } });
         optionIn(last, "เสียง", new Runnable() { @Override public void run() {
@@ -643,6 +655,7 @@ public class OverlayService extends Service {
         LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(unit * sizeUnits, unit * sizeUnits);
         at.setMargins(unit * 2, 0, unit * 2, 0);
         row.addView(k, at);
+        springy(k);
         return k;
     }
 
@@ -974,23 +987,109 @@ public class OverlayService extends Service {
     }
 
     private View[] lights;
+    private GradientDrawable[] lightPaint;
+    private int[] lightsWear;               // the colours the pools of light are wearing now
+    private int[] coverColours;             // three colours taken from the album cover of the track playing, or null
     private float lightClock;
-    /** Move the pools of light a little. Eleven times a second is enough for something this slow, and stops altogether when the dashboard is not showing. */
+    private boolean overNow;                // going faster than the warning speed
+
+    /** 0: the lights move and take the colours of the album cover. 1: they move, in the theme's colours. 2: still. */
+    private int lightMode() { return prefs.contains("lightMode") ? Math.abs(prefs.getInt("lightMode", 0)) % 3 : prefs.getBoolean("drift", true) ? 0 : 2; }
+
+    private static int[] pool(int colour) { return new int[]{(colour & 0x00FFFFFF) | 0x8A000000, (colour & 0x00FFFFFF) | 0x33000000, colour & 0x00FFFFFF}; }
+
+    /** Dress the pools of light in three colours. Repainted only when the colours really change. */
+    private void wear(int[] colours) {
+        if (lightPaint == null || colours == null || java.util.Arrays.equals(colours, lightsWear)) return;
+        lightsWear = colours.clone();
+        for (int i = 0; i < lightPaint.length; i++) { lightPaint[i].setColors(pool(colours[i % colours.length])); lights[i].invalidate(); }
+    }
+
+    /**
+     * Three strong colours from a picture, for the lights: the picture is shrunk to a few hundred points, the points are
+     * sorted by hue, and the three liveliest groups of hue are taken, pushed to full strength. A grey picture gives null.
+     */
+    private static int[] coloursOf(android.graphics.Bitmap picture) {
+        try {
+            android.graphics.Bitmap small = android.graphics.Bitmap.createScaledBitmap(picture, 24, 24, true);
+            float[] weight = new float[12], hueSum = new float[12], hsv = new float[3];
+            for (int y = 0; y < 24; y++) for (int x = 0; x < 24; x++) {
+                android.graphics.Color.colorToHSV(small.getPixel(x, y), hsv);
+                float lively = hsv[1] * hsv[1] * hsv[2];
+                if (lively < 0.06f) continue;
+                int bin = Math.min(11, (int) (hsv[0] / 30f));
+                weight[bin] += lively;
+                hueSum[bin] += hsv[0] * lively;
+            }
+            if (small != picture) small.recycle();
+            int[] out = new int[3];
+            int found = 0;
+            for (int n = 0; n < 3; n++) {
+                int best = -1;
+                for (int i = 0; i < 12; i++) if (weight[i] > 2.5f && (best < 0 || weight[i] > weight[best])) best = i;
+                if (best < 0) break;
+                out[found++] = android.graphics.Color.HSVToColor(new float[]{hueSum[best] / weight[best], 0.92f, 1f});
+                weight[best] = 0;
+                weight[(best + 1) % 12] *= 0.35f;          // the next colour should be a different one, not a near neighbour
+                weight[(best + 11) % 12] *= 0.35f;
+            }
+            if (found == 0) return null;
+            float[] first = new float[3];
+            android.graphics.Color.colorToHSV(out[0], first);
+            for (int n = found; n < 3; n++) out[n] = android.graphics.Color.HSVToColor(new float[]{(first[0] + 40 * n) % 360, 0.9f, 1f});      // a cover of one colour: spread around it
+            return out;
+        } catch (Throwable e) { return null; }
+    }
+
+    private static final int[] ALARM = {0xFFFF2D2D, 0xFFFF5A1F, 0xFFFF1E56};
+
+    /**
+     * Move the pools of light a little, and let them answer what is happening: brighter the faster the car goes, a quicker
+     * pulse while music plays, and red with a hard pulse over the warning speed. Eleven times a second is enough for
+     * something this slow; it stops altogether when the dashboard is not showing.
+     */
     private final Runnable drift = new Runnable() {
         @Override public void run() {
             ui.removeCallbacks(this);
-            if (lights == null || !dashShown || cameraMode || hidden || !prefs.getBoolean("drift", true)) return;
-            lightClock += 0.09f;
-            float reach = unit * 16f;
+            if (lights == null || !dashShown || cameraMode || hidden || lightMode() == 2) return;
+            wear(overNow ? ALARM : lightMode() == 0 && coverColours != null ? coverColours : theme());
+            boolean playing = Boolean.TRUE.equals(NowPlaying.get().playing);
+            lightClock += overNow ? 0.5f : playing ? 0.13f : 0.09f;
+            float reach = unit * 16f, pace = Math.max(0f, Math.min(1f, speedKmh / 110f)), strong = 0.50f + 0.30f * pace;
             for (int i = 0; i < lights.length; i++) {
                 float a = lightClock * (0.21f + i * 0.07f) + i * 2.1f, b = lightClock * (0.17f + i * 0.05f) + i * 1.3f;
                 lights[i].setTranslationX((float) Math.sin(a) * reach);
                 lights[i].setTranslationY((float) Math.cos(b) * reach * 0.8f);
-                lights[i].setAlpha(0.62f + 0.38f * (float) Math.sin(lightClock * (0.13f + i * 0.04f) + i));
+                float wave = (float) Math.sin(lightClock * (overNow ? 1.6f : 0.13f + i * 0.04f) + i);
+                lights[i].setAlpha(Math.min(1f, strong + (overNow ? 0.45f : 0.20f + 0.18f * pace) * wave));
             }
             ui.postDelayed(this, 90);
         }
     };
+
+    /** A key that gives a little under the finger. */
+    private void springy(final View key) {
+        key.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, android.view.MotionEvent e) {
+                int what = e.getActionMasked();
+                if (what == android.view.MotionEvent.ACTION_DOWN) v.animate().scaleX(0.92f).scaleY(0.92f).setDuration(70).start();
+                else if (what == android.view.MotionEvent.ACTION_UP || what == android.view.MotionEvent.ACTION_CANCEL) v.animate().scaleX(1f).scaleY(1f).setDuration(140).start();
+                return false;                // the tap itself still goes to the key
+            }
+        });
+    }
+
+    private final java.util.List<View> arrivals = new java.util.ArrayList<View>();
+    /** The dashboard's pieces rise into place one after another when it appears. Runs once each time, then nothing more. */
+    private void arrive() {
+        for (int i = 0; i < arrivals.size(); i++) {
+            View v = arrivals.get(i);
+            v.animate().cancel();
+            v.setAlpha(0f);
+            v.setTranslationY(unit * 4);
+            v.animate().alpha(1f).translationY(0f).setStartDelay(60 * i).setDuration(380).setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).start();
+        }
+    }
 
     private final Runnable noteOff = new Runnable() { @Override public void run() { note(null); } };
 
@@ -1127,6 +1226,7 @@ public class OverlayService extends Service {
 
     // ---------------------------------------------------------------- music
 
+    private android.graphics.Bitmap coverSeen;
     private final Runnable musicChanged = new Runnable() {
         @Override public void run() {
             ui.post(new Runnable() { @Override public void run() {
@@ -1140,6 +1240,7 @@ public class OverlayService extends Service {
                 eq.setPlaying(Boolean.TRUE.equals(now.playing));
                 disc.setPlaying(Boolean.TRUE.equals(now.playing));
                 disc.setCover(now.cover);
+                if (now.cover != coverSeen) { coverSeen = now.cover; coverColours = now.cover == null ? null : coloursOf(now.cover); }
             } });
         }
     };
@@ -1151,6 +1252,7 @@ public class OverlayService extends Service {
             syncMap();
             boolean fresh = speedKmh >= 0 && System.currentTimeMillis() - lastFix < 5000;
             boolean over = fresh && limit > 0 && speedKmh > limit + 0.5f;
+            overNow = over;
             String shown = fresh ? String.valueOf(Math.round(speedKmh)) : "--";
             gauge.setSpeed(fresh ? speedKmh : -1);
             if (!shown.contentEquals(speedC.getText())) speedC.setText(shown);
