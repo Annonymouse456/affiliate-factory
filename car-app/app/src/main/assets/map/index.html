@@ -73,13 +73,15 @@
   #lanes span.ok { background: #fff; color: var(--band); }
   #lanes svg { width: 30px; height: 30px; margin-top: 7px; }
   #warn { position: absolute; right: 10px; top: 106px; display: none; padding: 8px 14px; border-radius: 14px; background: #d93025; color: #fff; font-size: 20px; font-weight: bold; box-shadow: var(--shade); }
-  #pv { position: absolute; left: 10px; right: 10px; bottom: 10px; display: none; z-index: 2500; border-radius: 20px; background: var(--card); color: var(--ink); box-shadow: var(--shade); overflow: hidden; }
-  #pvName { padding: 10px 18px 6px; font-size: 22px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #pvList div { padding: 7px 18px; border-top: 1px solid var(--line); font-size: 22px; line-height: 26px; font-weight: bold; color: var(--dim); }
-  #pvList div small { display: block; font-size: 15px; line-height: 19px; font-weight: normal; }
-  #pvList div.on { color: var(--good); background: rgba(23,102,255,.10); border-left: 6px solid #1766ff; padding-left: 12px; }
-  #pvKeys { padding: 8px 10px 10px; border-top: 1px solid var(--line); white-space: nowrap; }
-  #pvKeys span { display: inline-block; margin-right: 6px; padding: 12px 16px; border-radius: 14px; font-size: 20px; background: var(--line); color: var(--ink); }
+  /* the trip being looked over: kept low and narrow in height, so the map above it shows the whole way */
+  #pv { position: absolute; left: 10px; right: 10px; bottom: 10px; display: none; z-index: 2500; border-radius: 18px; background: var(--card); color: var(--ink); box-shadow: var(--shade); overflow: hidden; padding: 8px 8px 8px; }
+  #pvName { padding: 0 8px 6px; font-size: 19px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #pvList { display: table; width: 100%; table-layout: fixed; border-spacing: 4px 0; }
+  #pvList div { display: table-cell; padding: 6px 8px; border-radius: 12px; border: 2px solid var(--line); font-size: 21px; line-height: 25px; font-weight: bold; color: var(--dim); white-space: nowrap; overflow: hidden; }
+  #pvList div small { display: block; font-size: 14px; line-height: 18px; font-weight: normal; overflow: hidden; text-overflow: ellipsis; }
+  #pvList div.on { color: var(--good); border-color: #1766ff; background: rgba(23,102,255,.10); }
+  #pvKeys { padding: 8px 2px 0; white-space: nowrap; }
+  #pvKeys span { display: inline-block; margin: 0 3px; padding: 9px 16px; border-radius: 12px; font-size: 19px; background: var(--line); color: var(--ink); }
   #pvKeys span.go { background: var(--band); color: #fff; font-weight: bold; }
   body.pv .keys, body.pv #trip, body.pv #turn, body.pv #lanes, body.pv #warn { display: none !important; }
   #opts { position: absolute; left: 10px; top: 10px; right: 10px; bottom: 10px; display: none; z-index: 3000; overflow-y: auto; border-radius: 18px; background: var(--card); color: var(--ink); box-shadow: var(--shade); }
@@ -281,7 +283,7 @@
       },
       fit: function (pts, below) {
         if (!pts.length) return;
-        map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [40, 40], paddingBottomRight: [80, below + 20], animate: false, maxZoom: 16 });
+        map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [36, 36], paddingBottomRight: [36, below + 16], animate: false, maxZoom: 16 });
       },
       resize: size,
       show: function (first, z) {
@@ -875,7 +877,7 @@
   var preview = null;                    // { place, list, pick }: the place chosen and the ways there, shown whole on the map until the driver decides
 
   function routeWords(r, n) {
-    return (n === 0 ? 'เร็วที่สุด' : 'ทางเลือก ' + n) + (r.toll ? '  ·  ขึ้นทางด่วน มีค่าผ่านทาง' : '  ·  ไม่มีค่าผ่านทาง') + (r.traffic ? '  ·  คิดรถติดแล้ว' : '');
+    return far(r.dist) + (r.toll ? ' · ทางด่วน' : ' · ไม่มีค่าทาง');
   }
   function drawPreview() {
     var p = preview, others = [], all = [here];
@@ -889,14 +891,14 @@
     for (i = 0; i < p.list.length; i++) (function (r, n) {
       var d = document.createElement('div');
       d.className = n === p.pick ? 'on' : '';
-      d.appendChild(document.createTextNode(lasting(r.dur) + '  ·  ' + far(r.dist)));
+      d.appendChild(document.createTextNode(lasting(r.dur)));
       var sm = document.createElement('small');
       sm.appendChild(document.createTextNode(routeWords(r, n)));
       d.appendChild(sm);
       d.onclick = function () { preview.pick = n; drawPreview(); };
       box.appendChild(d);
     })(p.list[i], i);
-    $('pvName').textContent = p.place.name;
+    $('pvName').textContent = p.place.name + (p.list[0].traffic ? '   (เวลาคิดรถติดแล้ว)' : '');
     $('pvGo').textContent = route ? 'ไปที่นี่แทน' : 'เริ่มนำทาง';
     $('pvStop').style.display = route ? '' : 'none';
     $('pv').style.display = 'block';
