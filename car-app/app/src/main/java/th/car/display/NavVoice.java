@@ -102,7 +102,7 @@ final class NavVoice {
         p.setOnErrorListener(new MediaPlayer.OnErrorListener() { @Override public boolean onError(MediaPlayer mp, int what, int extra) { if (player == p) finish(true); return true; } });
         p.prepare();
         p.start();
-        if (android.os.Build.VERSION.SDK_INT >= 23) { try { p.setPlaybackParams(p.getPlaybackParams().setSpeed(1.1f)); } catch (Throwable ignored) { } }
+        if (android.os.Build.VERSION.SDK_INT >= 23) { try { p.setPlaybackParams(p.getPlaybackParams().setSpeed(1.25f)); } catch (Throwable ignored) { } }
     }
 
     private void finish(boolean musicBack) {

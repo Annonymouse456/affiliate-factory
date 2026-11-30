@@ -23,7 +23,11 @@ final class Speech {
     Speech(String apiKey) { this.apiKey = apiKey; }
 
     /** WAV audio in, the words out. */
-    String transcribe(byte[] wav) throws Exception {
+    String transcribe(byte[] wav) throws Exception { return transcribe(wav, ""); }
+
+    /** names: places and words likely to be said on this drive (where the car is, where it is going, saved places). Hearing them once helps the recogniser spell them. */
+    String transcribe(byte[] wav, String names) throws Exception {
+        String hint = names == null || names.isEmpty() ? HINT : HINT + " ชื่อที่อาจพูดถึง: " + (names.length() > 380 ? names.substring(0, 380) : names);
         Http.Reply r = null;
         for (String model : LISTEN_MODELS) {
             String boundary = "----car" + System.nanoTime();
@@ -31,7 +35,7 @@ final class Speech {
             field(body, boundary, "model", model);
             field(body, boundary, "language", "th");
             field(body, boundary, "response_format", "json");
-            field(body, boundary, "prompt", HINT);
+            field(body, boundary, "prompt", hint);
             body.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"speech.wav\"\r\nContent-Type: audio/wav\r\n\r\n").getBytes(Http.UTF8));
             body.write(wav);
             body.write(("\r\n--" + boundary + "--\r\n").getBytes(Http.UTF8));
@@ -49,7 +53,7 @@ final class Speech {
         for (String model : SPEAK_MODELS) {
             JSONObject body = new JSONObject().put("model", model).put("voice", female ? "nova" : "onyx").put("input", text).put("response_format", "mp3");
             // The newer model takes direction in words; the older one ignores this field's absence.
-            if (model.startsWith("gpt-4o")) body.put("instructions", "Speak Thai naturally, in a friendly and clear tone, at a brisk pace, a little faster than normal conversation.");
+            if (model.startsWith("gpt-4o")) body.put("instructions", "Speak Thai naturally and clearly, at a fast, energetic pace, noticeably quicker than normal conversation, with no long pauses.");
             r = Http.send("POST", "https://api.openai.com/v1/audio/speech", new String[]{"Authorization", "Bearer " + apiKey},
                     "application/json", body.toString().getBytes(Http.UTF8), 60000);
             if (r.ok() && r.body.length > 0) return r.body;

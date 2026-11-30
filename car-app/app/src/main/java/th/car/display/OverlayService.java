@@ -940,6 +940,12 @@ public class OverlayService extends Service {
                     if (!map.optString("next").isEmpty()) s.append("Next instruction: ").append(map.optString("next")).append(", in ").append(map.optInt("nextM")).append(" metres\n");
                     s.append("Spoken turn instructions: ").append(map.optBoolean("voice") ? "on" : "muted by the driver").append('\n');
                 } else s.append("The map on this display is not guiding anywhere right now.\n");
+                org.json.JSONArray known = map.optJSONArray("names");
+                if (known != null && known.length() > 0) {
+                    s.append("Places the driver has saved or recently went to: ");
+                    for (int i = 0; i < known.length(); i++) s.append(i > 0 ? ", " : "").append(known.optString(i));
+                    s.append('\n');
+                }
                 long age = (SystemClock.elapsedRealtime() - mapStateAt) / 1000;
                 if (age > 90) s.append("(these map details are ").append(age).append(" seconds old)\n");
             }
@@ -954,6 +960,15 @@ public class OverlayService extends Service {
             ui.post(new Runnable() { @Override public void run() { prefs.edit().putBoolean("pathOn", visible).apply(); showPath(); } });
         }
         @Override public String guide(String destination) { return guideOnMap(destination); }
+        @Override public String names() {
+            org.json.JSONObject map = mapState;
+            if (map == null) return "";
+            StringBuilder s = new StringBuilder(map.optString("where"));
+            if (map.optBoolean("guiding")) s.append(' ').append(map.optString("to"));
+            org.json.JSONArray known = map.optJSONArray("names");
+            for (int i = 0; known != null && i < known.length(); i++) s.append(' ').append(known.optString(i));
+            return s.toString().trim();
+        }
         @Override public boolean endGuide() {
             org.json.JSONObject map = mapState;
             boolean was = map != null && map.optBoolean("guiding");

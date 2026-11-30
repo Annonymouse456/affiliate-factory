@@ -373,6 +373,16 @@
         ok(out);
       }, fail);
     };
+    var photonMore = function (then) {
+      get('https://photon.komoot.io/api/?limit=' + most + '&q=' + encodeURIComponent(query) + '&lat=' + near[0] + '&lon=' + near[1], function (j) {
+        var out = [], fs = j.features || [];
+        for (var i = 0; i < fs.length; i++) {
+          var p = fs[i].properties || {};
+          out.push({ at: [fs[i].geometry.coordinates[1], fs[i].geometry.coordinates[0]], name: p.name || p.street || query, sub: [p.district, p.city, p.state].filter(function (x) { return !!x; }).join(', ') });
+        }
+        then(out);
+      }, function () { then([]); });
+    };
     if (!key) return photon();
     used('calls');
     get(T + '/search/2/search/' + encodeURIComponent(query) + '.json?key=' + key + '&limit=' + most + '&countrySet=TH&language=th-TH&lat=' + near[0] + '&lon=' + near[1], function (j) {
@@ -382,7 +392,17 @@
         out.push({ at: [r.position.lat, r.position.lon], name: (r.poi && r.poi.name) || address || query, sub: r.poi ? address : '' });
       }
       if (!out.length) return photon();
-      ok(out);
+      if (out.length >= 3 || most < 3) return ok(out);
+      // Few matches: small local places are often missing from one source and present in the other, so ask the open map as well and join the two.
+      var mine = out;
+      photonMore(function (extra) {
+        for (var e = 0; e < extra.length && mine.length < most; e++) {
+          var twin = false;
+          for (var m = 0; m < mine.length; m++) if (metres(mine[m].at, extra[e].at) < 120 || mine[m].name === extra[e].name) twin = true;
+          if (!twin) mine.push(extra[e]);
+        }
+        ok(mine);
+      });
     }, photon);
   }
   function find(query, ok, fail) { places(query, 1, function (list) { ok(list[0]); }, fail); }
@@ -568,7 +588,11 @@
   function tell(now) {
     if (!now && Date.now() - toldAt < 4000) return;
     toldAt = Date.now();
-    var o = { where: whereName, street: whereStreet, guiding: !!route, voice: voiceOn };
+    var o = { where: whereName, street: whereStreet, guiding: !!route, voice: voiceOn, names: [] }, n;
+    if (saved.home) o.names.push('บ้าน (' + saved.home.name + ')');
+    if (saved.work) o.names.push('ที่ทำงาน (' + saved.work.name + ')');
+    for (n = 0; n < saved.favs.length; n++) o.names.push(saved.favs[n].name);
+    for (n = 0; n < saved.recents.length && o.names.length < 14; n++) o.names.push(saved.recents[n].name);
     if (route) {
       var secs = route.dur * leftNow / Math.max(1, route.dist), there = new Date(Date.now() + secs * 1000), names = [];
       for (var i = 0; i < route.stops.length - 1; i++) names.push(route.stops[i].name);
