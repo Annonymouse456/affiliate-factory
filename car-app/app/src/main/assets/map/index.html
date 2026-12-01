@@ -1222,6 +1222,30 @@
         host.result(JSON.stringify({ ok: true, name: name, km: Math.round(r.dist / 100) / 10, minutes: Math.round(r.dur / 60), toll: !!r.toll, stop: stop, then: stop && route ? route.name : '' }));
       });
     },
+    /** Keep a place as home, work or a favourite. With no query it is where the car is now. */
+    remember: function (slot, name, query) {
+      function put(p) {
+        var place = { at: [p.at[0], p.at[1]], name: name || p.name }, k, list;
+        if (slot === 'home') saved.home = place;
+        else if (slot === 'work') saved.work = place;
+        else { list = [place]; for (k = 0; k < saved.favs.length; k++) if (saved.favs[k].name !== place.name) list.push(saved.favs[k]); saved.favs = list.slice(0, 8); }
+        keep(); tell(true);
+        say(slot === 'home' ? 'บันทึกเป็นบ้านแล้ว' : slot === 'work' ? 'บันทึกเป็นที่ทำงานแล้ว' : 'บันทึก ' + place.name + ' แล้ว', 5);
+        host.result(JSON.stringify({ ok: true, saved: slot, name: place.name, coordinates: place.at[0].toFixed(6) + ',' + place.at[1].toFixed(6) }));
+      }
+      if (query) return resolve(query, put, function (why) { host.result(JSON.stringify({ ok: false, why: 'place: ' + why })); });
+      if (!here) return host.result(JSON.stringify({ ok: false, why: 'no gps' }));
+      put({ at: here, name: whereStreet || whereName || (slot === 'home' ? 'บ้าน' : slot === 'work' ? 'ที่ทำงาน' : 'จุดที่บันทึกไว้') });
+    },
+    /** Drop home, work, or the favourite of that name. */
+    forget: function (slot, name) {
+      var was = false, list = [], k;
+      if (slot === 'home') { was = !!saved.home; delete saved.home; }
+      else if (slot === 'work') { was = !!saved.work; delete saved.work; }
+      else { for (k = 0; k < saved.favs.length; k++) if (saved.favs[k].name.toLowerCase() === String(name || '').toLowerCase()) was = true; else list.push(saved.favs[k]); saved.favs = list; }
+      keep(); tell(true);
+      host.result(JSON.stringify({ ok: true, was: was }));
+    },
     dismiss: function () { var was = !!preview; closePreview(); host.result(JSON.stringify({ ok: true, was: was })); },
     note: function (text) { say(text, 20); },
     config: function (k, colour, up, look, shade, voice) {

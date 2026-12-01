@@ -215,6 +215,14 @@ final class ClaudeClient {
         tools.put(tool("close_preview",
                 "Remove the route preview from the screen without starting, and go back to following the car.",
                 new JSONObject()));
+        tools.put(tool("save_place",
+                "Save a place on this display's map as the driver's home, workplace, or a favourite, so it can be navigated to by name later. With no place given it saves where the car is right now: use that for 'set home here', 'remember this spot', 'save where I am parked'. A place already saved under home or work is replaced.",
+                new JSONObject().put("kind", prop("string", "One of: home, work, favourite."))
+                        .put("name", prop("string", "What to call it, in the driver's words, e.g. 'บ้านแม่', 'ที่จอดรถ'. Needed for a favourite; optional for home and work."))
+                        .put("place", prop("string", "Leave empty for the car's present position. Otherwise coordinates as 'latitude,longitude' (best, from find_places) or a place name with its town.")), "kind"));
+        tools.put(tool("forget_place",
+                "Remove the saved home, the saved workplace, or a favourite by its name.",
+                new JSONObject().put("kind", prop("string", "One of: home, work, favourite.")).put("name", prop("string", "The favourite's name; not needed for home or work.")), "kind"));
         tools.put(tool("end_navigation",
                 "Stop guiding on this display's map and remove the route. Use it when the driver says to cancel, stop or end navigation.",
                 new JSONObject()));
