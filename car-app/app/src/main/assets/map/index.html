@@ -157,7 +157,7 @@
     return paid() ? T + '/map/1/tile/basic/' + (day ? 'main' : 'night') + '/{z}/{x}/{y}.png?key=' + key + '&language=th-TH'
                : FREE + '/{z}/{y}/{x}';          // the same street map by day and night; at night it is shown dimmed over a dark ground
   }
-  function flowUrl() { return T + '/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?key=' + key + '&t=' + stamp; }
+  function flowUrl() { return T + '/traffic/map/4/tile/flow/relative-delay/{z}/{x}/{y}.png?key=' + key + '&thickness=6&t=' + stamp; }
   function skin() { document.body.className = (day ? 'day' : 'night') + (route ? ' nav' : '') + (preview ? ' pv' : ''); }
   function credit() { skin(); $('credit').textContent = paid() ? '© TomTom' : 'Tiles © Esri'; }
   function arrowSvg() {
@@ -387,7 +387,7 @@
     if (here) view.jump(wantedZoom());
   }
 
-  function wantedZoom() { return kmh < 35 ? 17 : kmh < 75 ? 16 : 15; }
+  function wantedZoom() { return route && nextNow && nextNow.d < 350 ? 17 : kmh < 50 ? 16 : 15; }      // close in only for a turn that is coming up
 
   // ---------------------------------------------------------------- the car's position, from the app
 
