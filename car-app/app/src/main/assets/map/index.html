@@ -543,6 +543,18 @@
   }
 
   /** Ways from here through each of the points in turn; the last one is the destination. ok(best, all): the quickest, and every choice found. */
+  // What kind of road a stretch is, from its number: 2 a main road (national highways numbered with one to three digits, motorways,
+  // expressways), 0 a rural road (the provincial codes of two letters and four digits), 1 anything else. null when nothing is said.
+  function roadClass(nums, street) {
+    var n = (nums || []).join(' '), all = n + ' ' + (street || '');
+    if (/[ก-ฮ]{2}\.?\s?\d{4}/.test(all) || /(^|[^A-Za-z])[A-Z]{2,3}\.\s?\d{4}/.test(n) || /ทางหลวงชนบท/.test(all)) return 0;
+    if (/(^|[^\d])\d{1,3}(?!\d)/.test(n) || /มอเตอร์เวย์|ทางพิเศษ|ทางด่วน|motorway|expressway/i.test(all)) return 2;
+    return n || street ? 1 : null;
+  }
+  function mainFirst() { return saved.mainRoads !== false; }
+  /** How long a way counts for when choosing: its time, made longer by the share of it on small roads. */
+  function cost(r) { return mainFirst() ? r.dur * (1 + 0.30 * r.rural + 0.10 * Math.max(0, 1 - r.main - r.rural)) : r.dur; }
+
   function ways(from, via, ok, fail) {
     var chain = function (sep, lonFirst) {           // the points after the start, written the way each service wants them
       var out = '';
@@ -568,8 +580,26 @@
           if (j.len >= 80) kept.push(j);
         }
         r.jams = kept;
+        // how much of the way is on main roads and how much on rural ones, by distance
+        var main = 0, rural = 0, was = null, fs = r.fast || [];
+        r.known = false;
+        for (e = 0; e < r.steps.length; e++) {
+          var c = r.steps[e].road == null ? was : r.steps[e].road, s0 = r.steps[e].at, s1 = e + 1 < r.steps.length ? r.steps[e + 1].at : whole, len = s1 - s0, ov = 0;
+          was = c;
+          if (r.steps[e].road != null) r.known = true;
+          if (len <= 0) continue;
+          for (var f = 0; f < fs.length; f++) if (r.cum[fs[f].a] != null && r.cum[fs[f].b] != null) ov += Math.max(0, Math.min(s1, r.cum[fs[f].b]) - Math.max(s0, r.cum[fs[f].a]));
+          ov = Math.min(ov, len);
+          if (c === 2) main += len; else { main += ov; if (c === 0) rural += len - ov; }
+        }
+        if (fs.length) r.known = true;
+        r.main = whole > 0 ? main / whole : 0; r.rural = whole > 0 ? rural / whole : 0;
+        if (!r.known) { r.main = 1; r.rural = 0; }          // nothing known about its roads: it is not marked down
       }
-      list.sort(function (a, b) { return a.dur - b.dur; });
+      var best = list[0];
+      for (n = 1; n < list.length; n++) if (list[n].dur < best.dur) best = list[n];
+      best.quick = true;
+      list.sort(function (a, b) { return cost(a) - cost(b); });
       ok(list[0], list);
     };
     var choices = via.length === 1;                  // other ways are only offered for a plain A-to-B trip
@@ -580,7 +610,8 @@
         for (var n = 0; n < rs.length; n++) {
           var rt = rs[n], steps = [], acc = 0, l, s, toll = false;
           for (l = 0; l < rt.legs.length; l++) for (s = 0; s < rt.legs[l].steps.length; s++) {
-            var st = rt.legs[l].steps[s], xs = st.intersections || [], step = { text: osrmText(st), at: acc, kind: osrmKind(st.maneuver) };
+            var st = rt.legs[l].steps[s], xs = st.intersections || [], step = { text: osrmText(st), at: acc, kind: osrmKind(st.maneuver), road: roadClass(st.ref ? [st.ref] : [], st.name) };
+            if (xs[0] && (xs[0].classes || []).indexOf('motorway') >= 0) step.road = 2;
             if (xs[0] && xs[0].lanes && st.maneuver.type !== 'depart') step.lanes = laneList(xs[0].lanes, function (x) { return x.indications; }, function (x) { return x.valid; });
             for (var x = 0; x < xs.length; x++) if ((xs[x].classes || []).indexOf('toll') >= 0) toll = true;
             steps.push(step);
@@ -599,18 +630,19 @@
     if (!key) return osrm(!!saved.noToll);
     var tomtom = function (lanes) {
       used('calls');
-      get(T + '/routing/1/calculateRoute/' + from[0] + ',' + from[1] + chain(':', false) + '/json?key=' + key + '&traffic=true&travelMode=car&instructionsType=text&language=th-TH&sectionType=tollRoad&sectionType=traffic'
-          + (lanes ? '&sectionType=lanes' : '') + (choices ? '&maxAlternatives=2' : '') + (saved.noToll ? '&avoid=tollRoads' : ''), function (j) {
+      get(T + '/routing/1/calculateRoute/' + from[0] + ',' + from[1] + chain(':', false) + '/json?key=' + key + '&traffic=true&travelMode=car&instructionsType=text&language=th-TH&sectionType=tollRoad&sectionType=traffic&sectionType=motorway'
+          + (lanes ? '&sectionType=lanes' : '') + (choices ? '&maxAlternatives=2' : '') + (saved.noToll ? '&avoid=tollRoads' : '') + (mainFirst() ? '&avoid=unpavedRoads' : ''), function (j) {
         var list = [], rs = j.routes || [];
         for (var n = 0; n < rs.length; n++) {
-          var rt = rs[n], pts = [], l, i, ins = (rt.guidance || {}).instructions || [], steps = [], secs = rt.sections || [], toll = false, jams = [];
+          var rt = rs[n], pts = [], l, i, ins = (rt.guidance || {}).instructions || [], steps = [], secs = rt.sections || [], toll = false, jams = [], fast = [];
           for (l = 0; l < rt.legs.length; l++) for (i = 0; i < rt.legs[l].points.length; i++) pts.push([rt.legs[l].points[i].latitude, rt.legs[l].points[i].longitude]);
-          for (i = 0; i < ins.length; i++) steps.push({ text: ins[i].message, at: ins[i].routeOffsetInMeters, kind: tomtomKind(ins[i].maneuver), point: ins[i].pointIndex });
+          for (i = 0; i < ins.length; i++) steps.push({ text: ins[i].message, at: ins[i].routeOffsetInMeters, kind: tomtomKind(ins[i].maneuver), point: ins[i].pointIndex, road: roadClass(ins[i].roadNumbers, ins[i].street) });
           for (i = 0; i < secs.length; i++) {
             var sec = secs[i], type = String(sec.sectionType || '');
             // a slow stretch: where it starts and ends along the line, how much time it costs, and how bad (2 moderate, 3 and up heavy)
             if (type === 'TRAFFIC' && sec.magnitudeOfDelay >= 2 && String(sec.simpleCategory || 'JAM') === 'JAM') jams.push({ a: sec.startPointIndex, b: sec.endPointIndex, m: sec.magnitudeOfDelay >= 3 ? 3 : 2, delay: sec.delayInSeconds || 0 });
             if (type.indexOf('TOLL') >= 0) toll = true;
+            if (type.indexOf('TOLL') >= 0 || type === 'MOTORWAY') fast.push({ a: sec.startPointIndex, b: sec.endPointIndex });
             if (type !== 'LANES' || !sec.lanes) continue;
             for (var k = 0; k < steps.length; k++) {      // lane details belong to the first turn at or just after the stretch they cover
               if (steps[k].point == null || steps[k].point < sec.startPointIndex) continue;
@@ -620,7 +652,7 @@
           }
           var ends = [], endPts = [], run = 0, count = 0;
           for (l = 0; l < rt.legs.length; l++) { run += (rt.legs[l].summary || {}).lengthInMeters || 0; ends.push(run); count += rt.legs[l].points.length; endPts.push(count - 1); }
-          list.push({ traffic: true, dist: rt.summary.lengthInMeters, dur: rt.summary.travelTimeInSeconds, pts: pts, steps: steps, ends: ends, endPts: endPts, toll: toll, jams: jams });
+          list.push({ traffic: true, dist: rt.summary.lengthInMeters, dur: rt.summary.travelTimeInSeconds, pts: pts, steps: steps, ends: ends, endPts: endPts, toll: toll, jams: jams, fast: fast });
         }
         if (!list.length) return osrm(!!saved.noToll);
         finish(list);
@@ -988,7 +1020,7 @@
   var preview = null;                    // { place, list, pick }: the place chosen and the ways there, shown whole on the map until the driver decides
 
   function routeWords(r, n) {
-    return far(r.dist) + (r.toll ? ' · ทางด่วน' : ' · ไม่มีค่าทาง');
+    return far(r.dist) + (r.toll ? ' · ทางด่วน' : r.known ? ' · ฟรี' : ' · ไม่มีค่าทาง') + (r.known ? ' · ทางหลัก ' + Math.round(r.main * 100) + '%' : '');
   }
   /** The point a given share of the way along a route: where its label stands. */
   function pointAlong(r, share) {
@@ -1079,7 +1111,8 @@
   }
   function optionList(list) {
     var out = [];
-    for (var i = 0; i < list.length; i++) out.push({ option: i + 1, minutes: Math.round(list[i].dur / 60), km: Math.round(list[i].dist / 100) / 10, toll: !!list[i].toll, traffic: !!list[i].traffic });
+    for (var i = 0; i < list.length; i++) out.push({ option: i + 1, minutes: Math.round(list[i].dur / 60), km: Math.round(list[i].dist / 100) / 10, toll: !!list[i].toll, traffic: !!list[i].traffic, fastest: !!list[i].quick, recommended: i === 0,
+      main_road_percent: list[i].known ? Math.round(list[i].main * 100) : null, rural_road_percent: list[i].known ? Math.round(list[i].rural * 100) : null });
     return out;
   }
 
@@ -1139,10 +1172,14 @@
     var add = function (text, sub, tap) { row(text, sub, tap ? function () { closeOpts(); tap(); } : null, box); };
     if (route && route.all && route.all.length > 1 && route.stops.length === 1) {
       for (i = 0; i < route.all.length; i++) (function (r, n) {
-        add((r === route ? '● ' : '○ ') + lasting(r.dur) + '  ·  ' + far(r.dist), (n === 0 ? 'เร็วที่สุด' : 'ทางเลือก ' + n) + (r.toll ? '  ·  มีค่าผ่านทาง' : '  ·  ไม่มีค่าผ่านทาง') + (r === route ? '  ·  กำลังใช้' : ''),
+        add((r === route ? '● ' : '○ ') + lasting(r.dur) + '  ·  ' + far(r.dist), (r.quick ? 'เร็วที่สุด' : 'ทางเลือก ' + (n + 1)) + (r.known ? '  ·  ทางหลัก ' + Math.round(r.main * 100) + '%' : '') + (r.toll ? '  ·  มีค่าผ่านทาง' : '  ·  ไม่มีค่าผ่านทาง') + (r === route ? '  ·  กำลังใช้' : ''),
           r === route ? null : function () { start(r, route.stops, 'pick', route.all); });
       })(route.all[i], i);
     }
+    add('เน้นทางหลัก เลี่ยงทางชนบท:  ' + (mainFirst() ? 'เปิด' : 'ปิด'), 'แตะเพื่อเปลี่ยน' + (route ? ' แล้วหาเส้นทางใหม่' : ''), function () {
+      saved.mainRoads = !mainFirst(); keep();
+      if (route && here) plan(route.stops, null, null, 'again');
+    });
     add('เลี่ยงทางด่วนและค่าผ่านทาง:  ' + (saved.noToll ? 'เปิด' : 'ปิด'), 'แตะเพื่อเปลี่ยน' + (route ? ' แล้วหาเส้นทางใหม่' : ''), function () {
       saved.noToll = !saved.noToll; keep();
       if (route && here) plan(route.stops, null, null, 'again');
