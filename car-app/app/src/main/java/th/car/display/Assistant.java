@@ -460,6 +460,24 @@ final class Assistant {
             }
             return "Map answered: " + j.toString();
         }
+        if ("save_place".equals(name) || "forget_place".equals(name)) {
+            if (c == null) return "The display overlay is not running.";
+            String kind = input.optString("kind");
+            String slot = "home".equals(kind) ? "home" : "work".equals(kind) ? "work" : "fav";
+            String script = "save_place".equals(name)
+                    ? "car.remember('" + slot + "'," + JSONObject.quote(input.optString("name").trim()) + "," + JSONObject.quote(input.optString("place").trim()) + ")"
+                    : "car.forget('" + slot + "'," + JSONObject.quote(input.optString("name").trim()) + ")";
+            String answer = c.mapCall(script);
+            if (answer == null) return "The map on this display is not running, so this could not be done.";
+            JSONObject j = new JSONObject(answer);
+            if (!j.optBoolean("ok")) {
+                String why = j.optString("why");
+                return why.contains("gps") ? "There is no GPS position yet, so the car's place cannot be saved. Ask the driver to wait for the signal."
+                        : "No place by that name was found. Try other words, or use find_places and pass its coordinates.";
+            }
+            if ("forget_place".equals(name)) return j.optBoolean("was") ? "Removed." : "There was nothing saved under that.";
+            return "Saved: " + j.toString();
+        }
         if ("end_navigation".equals(name)) return c == null ? "The display overlay is not running." : c.endGuide() ? "Guiding has been stopped and the route removed from the map." : "The map was not guiding anywhere.";
         if ("navigate_to".equals(name)) return navigate(input.optString("destination").trim(), input.optBoolean("as_stop"));
         if ("play_music".equals(name)) return playMusic(input.optString("query").trim());
