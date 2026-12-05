@@ -176,7 +176,7 @@ final class Assistant {
             audio.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
             Thread.sleep(250);
             recorder = new Recorder();
-            byte[] wav = recorder.record();
+            byte[] wav = recorder.record(app);
             recorder = null;
             if (wav == null) { audio.abandonAudioFocus(null); show(State.IDLE, "ไม่ได้ยินเสียงพูด ลองกดแล้วพูดอีกครั้ง"); return; }
             show(State.THINKING, "กำลังฟังคำถาม…");

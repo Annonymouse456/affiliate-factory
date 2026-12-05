@@ -3,6 +3,7 @@ package th.car.display;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
+import android.os.Build;
 
 import java.io.ByteArrayOutputStream;
 
@@ -23,12 +24,16 @@ final class Recorder {
     void stop() { stopNow = true; }
 
     /** Blocking. Returns null when nothing was said. Throws when the microphone cannot be opened. */
-    byte[] record() throws Exception {
+    byte[] record(android.content.Context c) throws Exception {
         stopNow = false;
+        android.media.AudioDeviceInfo usb = usbMic(c);
         int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
         if (min <= 0) throw new IllegalStateException("ไมค์ของจอไม่รองรับการอัดเสียง");
         AudioRecord mic = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, RATE));
         if (mic.getState() != AudioRecord.STATE_INITIALIZED) { mic.release(); throw new IllegalStateException("เปิดไมค์ไม่ได้ ตรวจสิทธิ์ไมโครโฟนของแอป"); }
+        // A microphone plugged into USB is better placed and better made than the one behind the screen: ask for it by name,
+        // because many head units keep recording from their own unless told.
+        if (usb != null) try { mic.setPreferredDevice(usb); } catch (Throwable ignored) { }
         ByteArrayOutputStream pcm = new ByteArrayOutputStream();
         android.media.audiofx.AudioEffect suppressor = null, gainControl = null;
         try {
@@ -36,6 +41,11 @@ final class Recorder {
             try { if (android.media.audiofx.NoiseSuppressor.isAvailable()) { suppressor = android.media.audiofx.NoiseSuppressor.create(mic.getAudioSessionId()); if (suppressor != null) suppressor.setEnabled(true); } } catch (Throwable ignored) { }
             try { if (android.media.audiofx.AutomaticGainControl.isAvailable()) { gainControl = android.media.audiofx.AutomaticGainControl.create(mic.getAudioSessionId()); if (gainControl != null) gainControl.setEnabled(true); } } catch (Throwable ignored) { }
             mic.startRecording();
+            try {
+                android.media.AudioDeviceInfo used = Build.VERSION.SDK_INT >= 24 ? mic.getRoutedDevice() : null;
+                String now = "ไมค์: ใช้อยู่ = " + (used == null ? "ไม่ทราบ" : name(used)) + " | " + seen;
+                if (!now.equals(told)) { told = now; NowPlaying.get().note(now); }
+            } catch (Throwable ignored) { }
             short[] frame = new short[RATE / 50];                 // 20 ms
 
             // High-pass filter at 170 Hz (second order): removes wind rumble and road drone, keeps the voice.
@@ -97,6 +107,42 @@ final class Recorder {
             pcm[i + 1] = (byte) ((v >> 8) & 0xff);
         }
         return pcm;
+    }
+
+    private static String told = "";
+    private String seen = "";
+
+    private static String name(android.media.AudioDeviceInfo d) {
+        int t = d.getType();
+        return (t == android.media.AudioDeviceInfo.TYPE_USB_DEVICE || t == android.media.AudioDeviceInfo.TYPE_USB_HEADSET ? "USB"
+                : t == android.media.AudioDeviceInfo.TYPE_BUILTIN_MIC ? "ไมค์ของจอ" : "ชนิด " + t) + " " + d.getProductName();
+    }
+
+    /** The USB microphone Android offers for recording, or null. Also notes down what was found, for the report page. */
+    private android.media.AudioDeviceInfo usbMic(android.content.Context c) {
+        android.media.AudioDeviceInfo found = null;
+        StringBuilder all = new StringBuilder("ช่องรับเสียงที่ระบบมี = ");
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) c.getSystemService(android.content.Context.AUDIO_SERVICE);
+            android.media.AudioDeviceInfo[] in = am.getDevices(android.media.AudioManager.GET_DEVICES_INPUTS);
+            for (android.media.AudioDeviceInfo d : in) {
+                all.append('[').append(name(d)).append("] ");
+                int t = d.getType();
+                if (t == android.media.AudioDeviceInfo.TYPE_USB_DEVICE || t == android.media.AudioDeviceInfo.TYPE_USB_HEADSET) found = d;
+            }
+            if (in.length == 0) all.append("ไม่มี ");
+        } catch (Throwable e) { all.append(e); }
+        all.append("| อุปกรณ์เสียงที่เสียบ USB = ");
+        int plugged = 0;
+        try {
+            android.hardware.usb.UsbManager um = (android.hardware.usb.UsbManager) c.getSystemService(android.content.Context.USB_SERVICE);
+            for (android.hardware.usb.UsbDevice d : um.getDeviceList().values())
+                for (int i = 0; i < d.getInterfaceCount(); i++)
+                    if (d.getInterface(i).getInterfaceClass() == android.hardware.usb.UsbConstants.USB_CLASS_AUDIO) { all.append('[').append(d.getProductName()).append("] "); plugged++; break; }
+        } catch (Throwable e) { all.append(e); }
+        if (plugged == 0) all.append("ไม่พบ");
+        seen = all.toString();
+        return found;
     }
 
     private static byte[] wav(byte[] pcm) {
