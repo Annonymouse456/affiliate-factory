@@ -76,7 +76,12 @@ public class NowPlaying {
     void addListener(Runnable r) { if (!listeners.contains(r)) listeners.add(r); }
     void removeListener(Runnable r) { listeners.remove(r); }
 
-    void note(String line) {
+    /** The latest word on a few things worth seeing whatever else has been noted since. */
+    private final java.util.LinkedHashMap<String, String> pinned = new java.util.LinkedHashMap<>();
+
+    synchronized void note(String line) {
+        for (String head : new String[] { "ไมค์:", "แผนที่:" }) if (line.startsWith(head)) { pinned.put(head, line); return; }
+        if (!log.isEmpty() && log.get(log.size() - 1).equals(line)) return;      // the same thing again: once is enough
         if (log.size() > 30) log.remove(0);
         log.add(line);
     }
@@ -344,6 +349,7 @@ public class NowPlaying {
             }
         } catch (Throwable ignored) { }
         s.append("แอปที่เกี่ยวกับบลูทูธ/เพลงในเครื่อง:").append(apps.length() == 0 ? " (ไม่พบ)" : apps).append('\n');
+        synchronized (this) { for (String line : pinned.values()) s.append(line).append('\n'); }
         s.append("บันทึกล่าสุด:\n");
         for (int i = Math.max(0, log.size() - 12); i < log.size(); i++) s.append(" ").append(log.get(i)).append('\n');
         s.append("Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(") · ").append(Build.MODEL);
