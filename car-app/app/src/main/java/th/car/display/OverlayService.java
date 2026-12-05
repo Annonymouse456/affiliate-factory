@@ -84,6 +84,65 @@ public class OverlayService extends Service {
     private WindowManager windows;
     private int unit, screenW, screenH, limit;
     private boolean cameraMode, hidden;
+    private boolean frameHide, reversing;      // why the display is out of the way: a screen frame is being taken, or the reversing camera is on
+
+    private void applyHidden() {
+        boolean hide = frameHide || reversing;
+        if (hide == hidden || dash == null || strip == null) return;
+        hidden = hide;
+        dash.setVisibility(hide ? View.INVISIBLE : View.VISIBLE);
+        strip.setVisibility(hide ? View.INVISIBLE : View.VISIBLE);
+        showPath(); syncMap(); ui.post(drift);
+    }
+
+    // The head unit shows the reversing camera as an ordinary window, which this display would cover. Android does not say
+    // when reverse is engaged, but it does say when a camera is taken into use: a camera that was free and is then taken is
+    // treated as the reversing camera, and the display steps aside until it is free again. A camera that stays in use for
+    // minutes is a recorder, not reverse, and is left alone from then on.
+    private android.hardware.camera2.CameraManager.AvailabilityCallback camWatch;
+    private final java.util.Set<String> camFree = new java.util.HashSet<>(), camIgnored = new java.util.HashSet<>();
+    private String reverseCam;
+    private String camTrail = "";
+    private final Runnable notReverse = new Runnable() {
+        @Override public void run() {
+            if (reverseCam == null) return;
+            camIgnored.add(reverseCam);
+            prefs.edit().putString("camIgnore", android.text.TextUtils.join(",", camIgnored)).apply();
+            camNote("เลิกหลบกล้อง " + reverseCam + " (ใช้นานเกิน)");
+            reverseCam = null; reversing = false; applyHidden();
+        }
+    };
+
+    private void camNote(String what) {
+        camTrail = (camTrail + " · " + what);
+        if (camTrail.length() > 160) camTrail = camTrail.substring(camTrail.length() - 160);
+        NowPlaying.get().note("ถอย: " + camTrail);
+    }
+
+    private void watchCameras() {
+        try {
+            for (String id : prefs.getString("camIgnore", "").split(",")) if (!id.isEmpty()) camIgnored.add(id);
+            android.hardware.camera2.CameraManager cm = (android.hardware.camera2.CameraManager) getSystemService(CAMERA_SERVICE);
+            String[] ids = cm.getCameraIdList();
+            camNote("จอมีกล้อง " + ids.length + " ตัว " + java.util.Arrays.toString(ids));
+            camWatch = new android.hardware.camera2.CameraManager.AvailabilityCallback() {
+                @Override public void onCameraAvailable(String id) {
+                    camFree.add(id);
+                    camNote(id + " ว่าง");
+                    if (id.equals(reverseCam)) { ui.removeCallbacks(notReverse); reverseCam = null; reversing = false; applyHidden(); }
+                }
+                @Override public void onCameraUnavailable(String id) {
+                    camNote(id + " ถูกใช้");
+                    if (!camFree.contains(id) || camIgnored.contains(id) || reverseCam != null) return;
+                    reverseCam = id; reversing = true; applyHidden();
+                    ui.removeCallbacks(notReverse);
+                    ui.postDelayed(notReverse, 90000);
+                }
+            };
+            cm.registerAvailabilityCallback(camWatch, ui);
+        } catch (Throwable e) { camNote("ดูกล้องไม่ได้ " + e.getClass().getSimpleName()); }
+    }
+
 
     // dashboard layout
     private FrameLayout dash;
@@ -229,6 +288,7 @@ public class OverlayService extends Service {
         running = true;
         prefs = App.prefs(this);
         limit = prefs.getInt("limit", 0);          // 0: no over-speed warning set
+        ui.postDelayed(new Runnable() { @Override public void run() { watchCameras(); } }, 3000);
         startForeground(1, notice());
         windows = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
         DisplayMetrics dm = new DisplayMetrics();
@@ -280,6 +340,7 @@ public class OverlayService extends Service {
     public void onDestroy() {
         running = false;
         ui.removeCallbacksAndMessages(null);
+        try { if (camWatch != null) ((android.hardware.camera2.CameraManager) getSystemService(CAMERA_SERVICE)).unregisterAvailabilityCallback(camWatch); } catch (Throwable ignored) { }
         Assistant.get().detach(aiListener);
         if (phoneAsk != null) phoneAsk.stop();
         if (calls != null) calls.stop();
@@ -1210,7 +1271,7 @@ public class OverlayService extends Service {
             return was;
         }
         @Override public void hideOverlay(final boolean hide) {       // so a screen frame shows the whole camera picture
-            ui.post(new Runnable() { @Override public void run() { hidden = hide; dash.setVisibility(hide ? View.INVISIBLE : View.VISIBLE); strip.setVisibility(hide ? View.INVISIBLE : View.VISIBLE); showPath(); syncMap(); ui.post(drift); } });
+            ui.post(new Runnable() { @Override public void run() { frameHide = hide; applyHidden(); } });
         }
     };
 

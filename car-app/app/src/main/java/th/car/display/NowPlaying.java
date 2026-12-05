@@ -80,7 +80,7 @@ public class NowPlaying {
     private final java.util.LinkedHashMap<String, String> pinned = new java.util.LinkedHashMap<>();
 
     synchronized void note(String line) {
-        for (String head : new String[] { "ไมค์:", "แผนที่:" }) if (line.startsWith(head)) { pinned.put(head, line); return; }
+        for (String head : new String[] { "ไมค์:", "แผนที่:", "ถอย:" }) if (line.startsWith(head)) { pinned.put(head, line); return; }
         if (!log.isEmpty() && log.get(log.size() - 1).equals(line)) return;      // the same thing again: once is enough
         if (log.size() > 30) log.remove(0);
         log.add(line);
