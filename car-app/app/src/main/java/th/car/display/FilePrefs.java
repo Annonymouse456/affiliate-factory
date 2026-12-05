@@ -26,18 +26,28 @@ final class FilePrefs implements SharedPreferences {
 
     FilePrefs(File file) {
         this.file = file;
+        // The newest complete copy wins. A head unit loses power the moment the car is switched off, so a write can be cut
+        // anywhere: the real file, the one being written beside it, or the one before it is always whole.
+        File[] tries = { file, new File(file.getPath() + ".new"), new File(file.getPath() + ".bak") };
+        for (File f : tries) if (read(f)) break;
+    }
+
+    private boolean read(File f) {
         try {
-            if (file.exists()) {
-                FileInputStream in = new FileInputStream(file);
-                byte[] all = new byte[(int) file.length()];
-                int got = 0;
-                while (got < all.length) { int n = in.read(all, got, all.length - got); if (n < 0) break; got += n; }
-                in.close();
-                JSONObject o = new JSONObject(new String(all, 0, got, "UTF-8"));
-                JSONArray names = o.names();
-                for (int i = 0; names != null && i < names.length(); i++) { String k = names.getString(i); values.put(k, o.get(k)); }
-            }
-        } catch (Throwable ignored) { }      // unreadable file: start empty
+            if (!f.exists() || f.length() < 2) return false;
+            FileInputStream in = new FileInputStream(f);
+            byte[] all = new byte[(int) f.length()];
+            int got = 0;
+            while (got < all.length) { int n = in.read(all, got, all.length - got); if (n < 0) break; got += n; }
+            in.close();
+            JSONObject o = new JSONObject(new String(all, 0, got, "UTF-8"));
+            JSONArray names = o.names();
+            Map<String, Object> found = new HashMap<>();
+            for (int i = 0; names != null && i < names.length(); i++) { String k = names.getString(i); found.put(k, o.get(k)); }
+            values.clear();
+            values.putAll(found);
+            return true;
+        } catch (Throwable e) { return false; }
     }
 
     private synchronized boolean write() {
@@ -46,11 +56,13 @@ final class FilePrefs implements SharedPreferences {
             for (Map.Entry<String, Object> e : values.entrySet()) o.put(e.getKey(), e.getValue());
             File dir = file.getParentFile();
             if (dir != null && !dir.exists()) dir.mkdirs();
-            File fresh = new File(file.getPath() + ".new");      // written beside the real file, then swapped in: a power cut mid-write cannot empty the settings
+            File fresh = new File(file.getPath() + ".new"), old = new File(file.getPath() + ".bak");
             FileOutputStream out = new FileOutputStream(fresh);
             out.write(o.toString().getBytes("UTF-8"));
             out.getFD().sync();
             out.close();
+            // the present file steps aside as the copy before, then the new one takes its place: whole at every moment
+            if (file.exists()) { if (!file.renameTo(old)) { old.delete(); file.renameTo(old); } }
             if (!fresh.renameTo(file)) { file.delete(); if (!fresh.renameTo(file)) return false; }
             return true;
         } catch (Throwable e) { return false; }
