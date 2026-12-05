@@ -17,6 +17,7 @@ public class App extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        backUpKeys(this);
         final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
             @Override public void uncaughtException(Thread thread, Throwable error) {
@@ -50,6 +51,18 @@ public class App extends Application {
 
     static boolean usingSpareStore() { return store instanceof FilePrefs; }
 
+    /** On a head unit that keeps settings in a file, copy the keys it holds to the second place too, once per start. */
+    static void backUpKeys(Context c) {
+        try {
+            SharedPreferences p = prefs(c);
+            if (!usingSpareStore()) return;
+            for (String name : new String[] { "claudeKey", "openaiKey", "tomtomKey" }) {
+                String k = p.getString(name, "").trim();
+                if (k.length() >= 20 && !k.equals(spareKey(c, name))) saveSpareKey(c, name, k);
+            }
+        } catch (Throwable ignored) { }
+    }
+
     // ---- second place to keep the keys, for a head unit whose app folder cannot be written ----
     // The app's folder on shared storage. Less private than the normal place: on Android 8 other apps
     // holding the storage permission can read it. Used only when the normal place fails.
@@ -62,6 +75,7 @@ public class App extends Application {
     static String spareKey(Context c, String name) {
         try {
             java.io.File f = spareFile(c);
+            if (f != null && !f.exists()) f = new java.io.File(f.getPath() + ".new");      // a write that was cut before its last step
             if (f == null || !f.exists()) return "";
             java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(new java.io.FileInputStream(f), "UTF-8"));
             try { for (String line; (line = in.readLine()) != null; ) if (line.startsWith(name + "=")) return line.substring(name.length() + 1).trim(); } finally { in.close(); }
@@ -69,16 +83,23 @@ public class App extends Application {
         return "";
     }
 
-    /** Returns true when the key was written to the spare place. */
-    static boolean saveSpareKey(Context c, String name, String value) {
+    /** Returns true when the key was written to the spare place. The other keys kept there stay. */
+    static synchronized boolean saveSpareKey(Context c, String name, String value) {
         try {
             java.io.File f = spareFile(c);
             if (f == null) return false;
-            String other = name.equals("claudeKey") ? "openaiKey" : "claudeKey", kept = spareKey(c, other);
-            java.io.FileOutputStream out = new java.io.FileOutputStream(f);
-            out.write((name + "=" + value + "\n" + (kept.isEmpty() ? "" : other + "=" + kept + "\n")).getBytes("UTF-8"));
+            StringBuilder all = new StringBuilder(name + "=" + value + "\n");
+            for (String other : new String[] { "claudeKey", "openaiKey", "tomtomKey" }) {
+                if (other.equals(name)) continue;
+                String kept = spareKey(c, other);
+                if (!kept.isEmpty()) all.append(other).append('=').append(kept).append('\n');
+            }
+            java.io.File fresh = new java.io.File(f.getPath() + ".new");
+            java.io.FileOutputStream out = new java.io.FileOutputStream(fresh);
+            out.write(all.toString().getBytes("UTF-8"));
             out.getFD().sync();
             out.close();
+            if (!fresh.renameTo(f)) { f.delete(); if (!fresh.renameTo(f)) return false; }
             return true;
         } catch (Throwable e) { return false; }
     }

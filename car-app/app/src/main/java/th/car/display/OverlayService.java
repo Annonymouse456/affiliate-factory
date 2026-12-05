@@ -729,7 +729,7 @@ public class OverlayService extends Service {
         } catch (Throwable ignored) { }
     }
 
-    static String mapKey(Context c) { String k = App.prefs(c).getString("tomtomKey", "").trim(); return k.isEmpty() ? sessionMapKey : k; }
+    static String mapKey(Context c) { String k = App.prefs(c).getString("tomtomKey", "").trim(); if (k.isEmpty()) k = sessionMapKey; return k.isEmpty() ? App.spareKey(c, "tomtomKey") : k; }
     static volatile String sessionMapKey = "";
 
     /** Show the map over its space on the dashboard, and take it away whenever something else needs that part of the screen. */

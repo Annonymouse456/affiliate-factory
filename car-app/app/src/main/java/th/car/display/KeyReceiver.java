@@ -103,7 +103,13 @@ final class KeyReceiver {
                 if (claude.length() >= 20) { Assistant.sessionClaudeKey = claude; e.putString("claudeKey", claude); summary += "คีย์ Claude (ลงท้าย " + claude.substring(claude.length() - 4) + ") "; }
                 if (openai.length() >= 20) { Assistant.sessionOpenAiKey = openai; e.putString("openaiKey", openai); summary += "คีย์ OpenAI (ลงท้าย " + openai.substring(openai.length() - 4) + ") "; }
                 if (tomtom.length() >= 20) { OverlayService.sessionMapKey = tomtom; e.putString("tomtomKey", tomtom); summary += "คีย์ TomTom (ลงท้าย " + tomtom.substring(tomtom.length() - 4) + ")"; }
-                if (e.commit()) {            // written to storage before we say so
+                boolean kept = e.commit();
+                if (App.usingSpareStore()) {      // this head unit keeps settings in a file that a power cut can take with it: keep the keys a second time
+                    if (claude.length() >= 20) App.saveSpareKey(c, "claudeKey", claude);
+                    if (openai.length() >= 20) App.saveSpareKey(c, "openaiKey", openai);
+                    if (tomtom.length() >= 20) App.saveSpareKey(c, "tomtomKey", tomtom);
+                }
+                if (kept) {            // written to storage before we say so
                     saved = true;
                     message = "บันทึกลงจอรถแล้ว: " + summary.trim() + " ปิดหน้านี้ได้เลย";
                     done.saved(summary.trim());
@@ -111,7 +117,7 @@ final class KeyReceiver {
                     saved = true;
                     String why = App.whyCannotSave(c);
                     long free = App.freeMegabytes(c);
-                    boolean spare = (claude.length() < 20 || App.saveSpareKey(c, "claudeKey", claude)) && (openai.length() < 20 || App.saveSpareKey(c, "openaiKey", openai));
+                    boolean spare = (claude.length() < 20 || App.saveSpareKey(c, "claudeKey", claude)) && (openai.length() < 20 || App.saveSpareKey(c, "openaiKey", openai)) && (tomtom.length() < 20 || App.saveSpareKey(c, "tomtomKey", tomtom));
                     String note = spare ? "บันทึกไว้ในที่เก็บสำรองของจอแล้ว จะอยู่ต่อหลังปิดแอป (ที่เก็บปกติใช้ไม่ได้: " + (why == null ? "ไม่ทราบสาเหตุ" : why) + ")"
                             : "ใช้ได้ชั่วคราวจนกว่าจะปิดแอป แต่จอรถบันทึกถาวรไม่ได้: " + (why == null ? "ไม่ทราบสาเหตุ" : why) + (free >= 0 ? " (พื้นที่ว่าง " + free + " MB)" : "");
                     message = "จอรถรับคีย์แล้ว " + note;
