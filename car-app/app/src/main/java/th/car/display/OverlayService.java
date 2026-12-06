@@ -95,107 +95,28 @@ public class OverlayService extends Service {
         showPath(); syncMap(); ui.post(drift);
     }
 
-    // The head unit shows the reversing camera as an ordinary window, which this display would cover. Android does not say
-    // when reverse is engaged, but it does say when a camera is taken into use: a camera that was free and is then taken is
-    // treated as the reversing camera, and the display steps aside until it is free again. A camera that stays in use for
-    // minutes is a recorder, not reverse, and is left alone from then on.
-    private android.hardware.camera2.CameraManager.AvailabilityCallback camWatch;
-    private final java.util.Set<String> camFree = new java.util.HashSet<>(), camIgnored = new java.util.HashSet<>();
-    private String reverseCam;
-    private String camTrail = "";
-    private final Runnable notReverse = new Runnable() {
+    // The head unit shows the reversing camera as an ordinary window, which this display would cover. This unit raises a
+    // system property while reverse is engaged (found by watching what changed on the car), so it is read a few times a
+    // second and the display steps aside for as long as it is set.
+    private java.lang.reflect.Method propGet;
+    private boolean reverseSaid;
+    private final Runnable reverseTick = new Runnable() {
         @Override public void run() {
-            if (reverseCam == null) return;
-            camIgnored.add(reverseCam);
-            prefs.edit().putString("camIgnore", android.text.TextUtils.join(",", camIgnored)).apply();
-            camNote("เลิกหลบกล้อง " + reverseCam + " (ใช้นานเกิน)");
-            reverseCam = null; reversing = false; applyHidden();
+            boolean on = false;
+            try {
+                if (propGet == null) propGet = Class.forName("android.os.SystemProperties").getMethod("get", String.class, String.class);
+                on = "true".equals(propGet.invoke(null, "sys.xy.lowmem.bbackcar", ""));
+            } catch (Throwable e) { if (!reverseSaid) { reverseSaid = true; NowPlaying.get().note("ถอย: อ่านสัญญาณไม่ได้ " + e.getClass().getSimpleName()); } }
+            if (on != reversing) {
+                reversing = on;
+                applyHidden();
+                NowPlaying.get().note("ถอย: " + (on ? "เข้าเกียร์ถอย แอปหลบ" : "ออกจากเกียร์ถอย แอปกลับมา"));
+            }
+            if (running) ui.postDelayed(this, on ? 200 : 300);
         }
     };
 
-    private void camNote(String what) {
-        camTrail = (camTrail + " · " + what);
-        if (camTrail.length() > 160) camTrail = camTrail.substring(camTrail.length() - 160);
-        NowPlaying.get().note("ถอย: " + camTrail);
-    }
-
-    // Finding out how this head unit says "reverse is engaged": for the first five minutes after the display starts, the
-    // system's properties and switches are read once a second and whatever changes is written on the report page. Shift
-    // into reverse and out again in that time, and the page shows the signal to listen for.
-    private void probeReverse() {
-        try {
-            StringBuilder apps = new StringBuilder();
-            for (android.content.pm.PackageInfo pi : getPackageManager().getInstalledPackages(0))
-                if (pi.packageName.toLowerCase().matches(".*(back|revers|avm|astern|rear|avin|camera|dvr|car).*") && !pi.packageName.equals(getPackageName())) apps.append(pi.packageName).append(' ');
-            NowPlaying.get().note("แอปในจอที่อาจเกี่ยว: " + (apps.length() == 0 ? "ไม่พบ" : apps.toString().trim()));
-        } catch (Throwable e) { NowPlaying.get().note("แอปในจอที่อาจเกี่ยว: " + e.getClass().getSimpleName()); }
-        new Thread(new Runnable() {
-            @Override public void run() {
-                java.util.Map<String, String> before = null;
-                java.util.Map<String, Integer> times = new java.util.HashMap<>();
-                String trail = "";
-                int kinds = 0;
-                for (int n = 0; n < 300 && running; n++) {
-                    java.util.Map<String, String> now = new java.util.HashMap<>();
-                    try {
-                        Process pr = Runtime.getRuntime().exec("getprop");
-                        java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(pr.getInputStream()));
-                        for (String line; (line = in.readLine()) != null; ) {
-                            int cut = line.indexOf("]: [");
-                            if (line.startsWith("[") && cut > 0 && line.endsWith("]")) now.put(line.substring(1, cut), line.substring(cut + 4, line.length() - 1));
-                        }
-                        in.close(); pr.destroy();
-                    } catch (Throwable ignored) { }
-                    for (String dir : new String[] { "/sys/class/switch", "/sys/devices/virtual/switch" }) try {
-                        java.io.File[] all = new java.io.File(dir).listFiles();
-                        if (all != null) for (java.io.File f : all) try {
-                            java.io.BufferedReader in = new java.io.BufferedReader(new java.io.FileReader(new java.io.File(f, "state")));
-                            now.put("สวิตช์ " + f.getName(), String.valueOf(in.readLine()));
-                            in.close();
-                        } catch (Throwable ignored) { }
-                    } catch (Throwable ignored) { }
-                    if (n == 0) kinds = now.size();
-                    if (before != null) for (java.util.Map.Entry<String, String> e : now.entrySet()) {
-                        String was = before.get(e.getKey());
-                        if (e.getValue().equals(was)) continue;
-                        Integer t = times.get(e.getKey());
-                        times.put(e.getKey(), t == null ? 1 : t + 1);
-                        if (t != null && t >= 4) continue;          // something that changes all the time is not the reverse signal
-                        trail += " · " + e.getKey() + "=" + was + ">" + e.getValue();
-                        if (trail.length() > 420) trail = trail.substring(trail.length() - 420);
-                    }
-                    before = now;
-                    NowPlaying.get().note("สัญญาณที่เปลี่ยน: (อ่านได้ " + kinds + " ค่า, วินาทีที่ " + n + ")" + (trail.isEmpty() ? " ยังไม่มี" : trail));
-                    try { Thread.sleep(1000); } catch (InterruptedException e) { return; }
-                }
-            }
-        }, "reverse-probe").start();
-    }
-
-    private void watchCameras() {
-        probeReverse();
-        try {
-            for (String id : prefs.getString("camIgnore", "").split(",")) if (!id.isEmpty()) camIgnored.add(id);
-            android.hardware.camera2.CameraManager cm = (android.hardware.camera2.CameraManager) getSystemService(CAMERA_SERVICE);
-            String[] ids = cm.getCameraIdList();
-            camNote("จอมีกล้อง " + ids.length + " ตัว " + java.util.Arrays.toString(ids));
-            camWatch = new android.hardware.camera2.CameraManager.AvailabilityCallback() {
-                @Override public void onCameraAvailable(String id) {
-                    camFree.add(id);
-                    camNote(id + " ว่าง");
-                    if (id.equals(reverseCam)) { ui.removeCallbacks(notReverse); reverseCam = null; reversing = false; applyHidden(); }
-                }
-                @Override public void onCameraUnavailable(String id) {
-                    camNote(id + " ถูกใช้");
-                    if (!camFree.contains(id) || camIgnored.contains(id) || reverseCam != null) return;
-                    reverseCam = id; reversing = true; applyHidden();
-                    ui.removeCallbacks(notReverse);
-                    ui.postDelayed(notReverse, 90000);
-                }
-            };
-            cm.registerAvailabilityCallback(camWatch, ui);
-        } catch (Throwable e) { camNote("ดูกล้องไม่ได้ " + e.getClass().getSimpleName()); }
-    }
+    private void watchCameras() { ui.post(reverseTick); }
 
 
     // dashboard layout
@@ -394,7 +315,6 @@ public class OverlayService extends Service {
     public void onDestroy() {
         running = false;
         ui.removeCallbacksAndMessages(null);
-        try { if (camWatch != null) ((android.hardware.camera2.CameraManager) getSystemService(CAMERA_SERVICE)).unregisterAvailabilityCallback(camWatch); } catch (Throwable ignored) { }
         Assistant.get().detach(aiListener);
         if (phoneAsk != null) phoneAsk.stop();
         if (calls != null) calls.stop();
