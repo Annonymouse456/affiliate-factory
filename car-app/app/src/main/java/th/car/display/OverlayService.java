@@ -119,7 +119,61 @@ public class OverlayService extends Service {
         NowPlaying.get().note("ถอย: " + camTrail);
     }
 
+    // Finding out how this head unit says "reverse is engaged": for the first five minutes after the display starts, the
+    // system's properties and switches are read once a second and whatever changes is written on the report page. Shift
+    // into reverse and out again in that time, and the page shows the signal to listen for.
+    private void probeReverse() {
+        try {
+            StringBuilder apps = new StringBuilder();
+            for (android.content.pm.PackageInfo pi : getPackageManager().getInstalledPackages(0))
+                if (pi.packageName.toLowerCase().matches(".*(back|revers|avm|astern|rear|avin|camera|dvr|car).*") && !pi.packageName.equals(getPackageName())) apps.append(pi.packageName).append(' ');
+            NowPlaying.get().note("แอปในจอที่อาจเกี่ยว: " + (apps.length() == 0 ? "ไม่พบ" : apps.toString().trim()));
+        } catch (Throwable e) { NowPlaying.get().note("แอปในจอที่อาจเกี่ยว: " + e.getClass().getSimpleName()); }
+        new Thread(new Runnable() {
+            @Override public void run() {
+                java.util.Map<String, String> before = null;
+                java.util.Map<String, Integer> times = new java.util.HashMap<>();
+                String trail = "";
+                int kinds = 0;
+                for (int n = 0; n < 300 && running; n++) {
+                    java.util.Map<String, String> now = new java.util.HashMap<>();
+                    try {
+                        Process pr = Runtime.getRuntime().exec("getprop");
+                        java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(pr.getInputStream()));
+                        for (String line; (line = in.readLine()) != null; ) {
+                            int cut = line.indexOf("]: [");
+                            if (line.startsWith("[") && cut > 0 && line.endsWith("]")) now.put(line.substring(1, cut), line.substring(cut + 4, line.length() - 1));
+                        }
+                        in.close(); pr.destroy();
+                    } catch (Throwable ignored) { }
+                    for (String dir : new String[] { "/sys/class/switch", "/sys/devices/virtual/switch" }) try {
+                        java.io.File[] all = new java.io.File(dir).listFiles();
+                        if (all != null) for (java.io.File f : all) try {
+                            java.io.BufferedReader in = new java.io.BufferedReader(new java.io.FileReader(new java.io.File(f, "state")));
+                            now.put("สวิตช์ " + f.getName(), String.valueOf(in.readLine()));
+                            in.close();
+                        } catch (Throwable ignored) { }
+                    } catch (Throwable ignored) { }
+                    if (n == 0) kinds = now.size();
+                    if (before != null) for (java.util.Map.Entry<String, String> e : now.entrySet()) {
+                        String was = before.get(e.getKey());
+                        if (e.getValue().equals(was)) continue;
+                        Integer t = times.get(e.getKey());
+                        times.put(e.getKey(), t == null ? 1 : t + 1);
+                        if (t != null && t >= 4) continue;          // something that changes all the time is not the reverse signal
+                        trail += " · " + e.getKey() + "=" + was + ">" + e.getValue();
+                        if (trail.length() > 420) trail = trail.substring(trail.length() - 420);
+                    }
+                    before = now;
+                    NowPlaying.get().note("สัญญาณที่เปลี่ยน: (อ่านได้ " + kinds + " ค่า, วินาทีที่ " + n + ")" + (trail.isEmpty() ? " ยังไม่มี" : trail));
+                    try { Thread.sleep(1000); } catch (InterruptedException e) { return; }
+                }
+            }
+        }, "reverse-probe").start();
+    }
+
     private void watchCameras() {
+        probeReverse();
         try {
             for (String id : prefs.getString("camIgnore", "").split(",")) if (!id.isEmpty()) camIgnored.add(id);
             android.hardware.camera2.CameraManager cm = (android.hardware.camera2.CameraManager) getSystemService(CAMERA_SERVICE);
