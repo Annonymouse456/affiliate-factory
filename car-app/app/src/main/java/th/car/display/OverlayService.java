@@ -105,7 +105,8 @@ public class OverlayService extends Service {
             boolean on = false;
             try {
                 if (propGet == null) propGet = Class.forName("android.os.SystemProperties").getMethod("get", String.class, String.class);
-                on = "true".equals(propGet.invoke(null, "sys.xy.lowmem.bbackcar", ""));
+                // the unit's own reverse state, and its reversing screen's: either one is enough
+                on = "1".equals(propGet.invoke(null, "sys.xy.backcar.status", "")) || "1".equals(propGet.invoke(null, "runtime.backcarapp.status", ""));
             } catch (Throwable e) { if (!reverseSaid) { reverseSaid = true; NowPlaying.get().note("ถอย: อ่านสัญญาณไม่ได้ " + e.getClass().getSimpleName()); } }
             if (on != reversing) {
                 reversing = on;
