@@ -100,20 +100,26 @@ public class OverlayService extends Service {
     // second and the display steps aside for as long as it is set.
     private java.lang.reflect.Method propGet;
     private boolean reverseSaid;
+    private long signalSince;
     private final Runnable reverseTick = new Runnable() {
         @Override public void run() {
             boolean on = false;
             try {
                 if (propGet == null) propGet = Class.forName("android.os.SystemProperties").getMethod("get", String.class, String.class);
-                // the unit's own reverse state, and its reversing screen's: either one is enough
-                on = "1".equals(propGet.invoke(null, "sys.xy.backcar.status", "")) || "1".equals(propGet.invoke(null, "runtime.backcarapp.status", ""));
+                // Step aside when the unit's reversing screen says it is up, not at the reverse signal that comes before it:
+                // leaving at the signal showed whatever app lies underneath for a moment. If the screen never reports
+                // itself, the signal alone is taken after a second and a half.
+                boolean signal = "1".equals(propGet.invoke(null, "sys.xy.backcar.status", "")), screen = "1".equals(propGet.invoke(null, "runtime.backcarapp.status", ""));
+                long now = android.os.SystemClock.uptimeMillis();
+                if (!signal) signalSince = 0; else if (signalSince == 0) signalSince = now;
+                on = screen || (signal && now - signalSince > 1500);
             } catch (Throwable e) { if (!reverseSaid) { reverseSaid = true; NowPlaying.get().note("ถอย: อ่านสัญญาณไม่ได้ " + e.getClass().getSimpleName()); } }
             if (on != reversing) {
                 reversing = on;
                 applyHidden();
                 NowPlaying.get().note("ถอย: " + (on ? "เข้าเกียร์ถอย แอปหลบ" : "ออกจากเกียร์ถอย แอปกลับมา"));
             }
-            if (running) ui.postDelayed(this, on ? 200 : 300);
+            if (running) ui.postDelayed(this, 120);
         }
     };
 
