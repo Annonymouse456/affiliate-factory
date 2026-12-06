@@ -86,3 +86,7 @@ on the desktop JVM against a scripted server and behave identically on Android 8
 "ข้อมูล USB" lists every USB device the app can see and whether each is a standard (UVC) camera.
 "เพลงบลูทูธ" shows what each music source reported, the Bluetooth link state and the Bluetooth or
 music packages installed. A crash is saved and shown at the next start.
+
+## Asking the co-pilot for directions
+
+Asked to go somewhere, the co-pilot lays the route choices out on the map first, says what they are, and starts guiding once the driver picks one. Saying "go now" (ไปเลย) skips the choices.
