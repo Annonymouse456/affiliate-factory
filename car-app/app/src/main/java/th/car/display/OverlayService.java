@@ -100,7 +100,8 @@ public class OverlayService extends Service {
     // second and the display steps aside for as long as it is set.
     private java.lang.reflect.Method propGet;
     private boolean reverseSaid;
-    private long signalSince;
+    private long signalSince, screenSince;
+    private static final long REVERSE_WAIT = 900;
     private final Runnable reverseTick = new Runnable() {
         @Override public void run() {
             boolean on = false;
@@ -112,7 +113,10 @@ public class OverlayService extends Service {
                 boolean signal = "1".equals(propGet.invoke(null, "sys.xy.backcar.status", "")), screen = "1".equals(propGet.invoke(null, "runtime.backcarapp.status", ""));
                 long now = android.os.SystemClock.uptimeMillis();
                 if (!signal) signalSince = 0; else if (signalSince == 0) signalSince = now;
-                on = screen || (signal && now - signalSince > 1500);
+                if (!screen) screenSince = 0; else if (screenSince == 0) screenSince = now;
+                // The reversing screen reports itself before its picture is there (the camera only gets power with the reverse
+                // light and needs a moment). Leaving at once showed the app underneath in that gap, so hold on a little longer.
+                on = (screen && now - screenSince >= REVERSE_WAIT) || (signal && now - signalSince > REVERSE_WAIT + 1500);
             } catch (Throwable e) { if (!reverseSaid) { reverseSaid = true; NowPlaying.get().note("ถอย: อ่านสัญญาณไม่ได้ " + e.getClass().getSimpleName()); } }
             if (on != reversing) {
                 reversing = on;
