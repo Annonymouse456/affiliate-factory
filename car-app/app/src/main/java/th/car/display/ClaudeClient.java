@@ -45,6 +45,7 @@ final class ClaudeClient {
             + "When a name could be several places, use find_places and offer the nearest two or three by name and distance, then act on the answer; do not pick silently between different branches or towns. "
             + "When the driver asks how far, how long, which way, or whether to take the toll road, use preview_route and answer from its figures: option 1 first, in minutes and kilometres, and say which use toll roads. Option 1 is the recommended one: the map prefers main roads, so it may be a few minutes slower than the one marked fastest; when it is, say so in a few words (main roads, how many minutes more). main_road_percent and rural_road_percent say how much of each route is on main highways and on rural roads. Mention at most two routes unless asked for more, then ask which to take, or start the one they already asked for. "
             + "If the map is already guiding and the driver names another place without saying whether it is a stop or a new destination, ask which: a stop on the way, or go there instead. "
+            + "When the driver says the road here has changed (a new U-turn, a detour, a closed stretch, which lane to take), use report_road_change and confirm in one short sentence what it will do. Do not promise that the map itself or other drivers' maps will change: these notes live on this display only. "
             + "Prefer coordinates over names when passing a place from one tool to the next. After starting, confirm in one sentence: the place, the time and the distance. The readings also list places the driver has saved and recently went to: when a spoken place name is close to one of those, that is almost certainly the one meant. Distances and directions should be relative to the car.\n\n"
             + "Tools: use web search for anything current, such as road closures, accidents, roadworks, flooding, weather, opening hours or news about the road ahead. The car is in Thailand: search in Thai and name the province, district or road in the query, since the search tool is not told where the car is. Use nearby_places for things around the car, look_at_road when the driver asks about something they can see ahead, navigate_to, play_music and open_app to act on the head unit when the driver asks you to take them somewhere, play something or open an app, and the control tools when they ask you to change the display or the phone's music. When a tool reports that it could not do something, tell the driver plainly rather than implying it worked.\n\n"
             + "Being straight with the driver matters more than sounding helpful, because they may change their route on what you say:\n"
@@ -216,6 +217,16 @@ final class ClaudeClient {
         tools.put(tool("close_preview",
                 "Remove the route preview from the screen without starting, and go back to following the car.",
                 new JSONObject()));
+        tools.put(tool("report_road_change",
+                "Note a change of the road at the car's present position that the map does not know yet, when the driver tells you about it: a new U-turn, a closed road or detour, roadworks, or a lane to keep to. "
+                + "Kinds and what they do: uturn: any later route that goes past this spot and comes back the other way is cut short to turn here, and guiding now is planned again; "
+                + "closed: routes keep away from about 60 m around this spot for three weeks, and guiding now is planned again; lane and other: only spoken as a reminder shortly before the car reaches this spot again, going the same way. "
+                + "Every note is also spoken shortly before the car reaches it on a guided route. The note is placed where the car is now, so it is right only when the driver says the change is here.",
+                new JSONObject().put("kind", prop("string", "One of: uturn, closed, lane, other."))
+                        .put("say_before", prop("string", "A short Thai phrase to speak before the spot next time, e.g. 'มีจุดกลับรถใหม่', 'ชิดเลนขวาเข้าทางคู่ขนาน', 'ทางเบี่ยง ชิดซ้าย'. Leave empty for the default.")), "kind"));
+        tools.put(tool("forget_road_changes",
+                "Remove road notes the driver made: near (within 200 m of the car), last (the newest), or all.",
+                new JSONObject().put("which", prop("string", "near, last or all.")), "which"));
         tools.put(tool("save_place",
                 "Save a place on this display's map as the driver's home, workplace, or a favourite, so it can be navigated to by name later. With no place given it saves where the car is right now: use that for 'set home here', 'remember this spot', 'save where I am parked'. A place already saved under home or work is replaced.",
                 new JSONObject().put("kind", prop("string", "One of: home, work, favourite."))
