@@ -260,7 +260,7 @@ final class Assistant {
             p.prepare();
             p.start();
             if (android.os.Build.VERSION.SDK_INT >= 23) {
-                try { p.setPlaybackParams(p.getPlaybackParams().setSpeed(1.3f)); } catch (Throwable ignored) { }      // a little brisker than the voice's own pace
+                try { p.setPlaybackParams(p.getPlaybackParams().setSpeed(1.5f)); } catch (Throwable ignored) { }      // brisker than the voice's own pace
             }
         } catch (Speech.Failure e) {
             stopSpeaking();
@@ -323,7 +323,7 @@ final class Assistant {
                 p.prepare();
                 ackPlayer = p;
                 p.start();
-                try { p.setPlaybackParams(p.getPlaybackParams().setSpeed(1.2f)); } catch (Throwable ignored) { }
+                try { p.setPlaybackParams(p.getPlaybackParams().setSpeed(1.4f)); } catch (Throwable ignored) { }
             } catch (Throwable e) { end.countDown(); }
         } }).start();
     }
@@ -459,6 +459,18 @@ final class Assistant {
                         : "The map could not do that (" + why + "). The head unit may have no internet.";
             }
             return "Map answered: " + j.toString();
+        }
+        if ("report_road_change".equals(name) || "forget_road_changes".equals(name)) {
+            if (c == null) return "The display overlay is not running.";
+            String script = "report_road_change".equals(name)
+                    ? "car.noteRoad(" + JSONObject.quote(input.optString("kind").trim()) + "," + JSONObject.quote(input.optString("say_before").trim()) + ")"
+                    : "car.forgetRoad(" + JSONObject.quote(input.optString("which", "near").trim()) + ")";
+            String answer = c.mapCall(script);
+            if (answer == null) return "The map on this display is not running, so this could not be done.";
+            JSONObject j = new JSONObject(answer);
+            if (!j.optBoolean("ok")) return "There is no GPS position yet, so the place cannot be noted. Ask the driver to wait for the signal.";
+            if ("forget_road_changes".equals(name)) return "Removed " + j.optInt("removed") + " note(s); " + j.optInt("left") + " left.";
+            return "Noted at the car's position: " + j.toString();
         }
         if ("save_place".equals(name) || "forget_place".equals(name)) {
             if (c == null) return "The display overlay is not running.";

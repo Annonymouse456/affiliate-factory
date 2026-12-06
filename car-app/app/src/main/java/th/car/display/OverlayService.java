@@ -1218,6 +1218,14 @@ public class OverlayService extends Service {
                     s.append("Spoken turn instructions: ").append(map.optBoolean("voice") ? "on" : "muted by the driver").append('\n');
                 } else s.append("The map on this display is not guiding anywhere right now.\n");
                 if (!map.optString("previewing").isEmpty()) s.append("On the map right now, waiting for the driver to choose: a preview of the ways to ").append(map.optString("previewing")).append(" (not started).\n");
+                org.json.JSONArray notes = map.optJSONArray("roadNotes");
+                if (notes != null && notes.length() > 0) {
+                    s.append("Road changes the driver has noted (").append(map.optInt("roadNotesAll")).append(" in all), nearest: ");
+                    for (int i = 0; i < notes.length(); i++) { org.json.JSONObject n = notes.optJSONObject(i); if (n == null) continue; s.append(i > 0 ? "; " : "").append(n.optString("kind")).append(n.optString("text").isEmpty() ? "" : " '" + n.optString("text") + "'").append(" ").append(n.optDouble("km")).append(" km away"); }
+                    s.append('\n');
+                }
+                if (map.has("learnedPct")) s.append("The arrival time is adjusted by ").append(map.optInt("learnedPct")).append("% from the driver's past trips to this place.\n");
+                if (map.optInt("shortcuts") > 0) s.append("The route uses ").append(map.optInt("shortcuts")).append(" U-turn(s) the driver noted, which the map service itself does not know.\n");
                 org.json.JSONArray known = map.optJSONArray("names");
                 if (known != null && known.length() > 0) {
                     s.append("Places the driver has saved or recently went to: ");

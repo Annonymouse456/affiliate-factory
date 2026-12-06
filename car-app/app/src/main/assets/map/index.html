@@ -409,6 +409,25 @@
 
   // ---------------------------------------------------------------- finding a place and a way there
 
+  var noAvoid = false;          // the routing service refused a request carrying closures: ask without them from then on
+  function closedBody() {
+    var c = notesOf('closed'), rects = [];
+    for (var i = 0; i < c.length && rects.length < 10; i++) rects.push({ southWestCorner: { latitude: c[i].at[0] - 0.0006, longitude: c[i].at[1] - 0.0006 }, northEastCorner: { latitude: c[i].at[0] + 0.0006, longitude: c[i].at[1] + 0.0006 } });
+    return rects.length ? JSON.stringify({ avoidAreas: { rectangles: rects } }) : null;
+  }
+  function post(url, body, ok, fail) {
+    var x = new XMLHttpRequest();
+    x.open('POST', url, true);
+    x.setRequestHeader('Content-Type', 'application/json');
+    x.timeout = 12000;
+    x.onload = function () {
+      if (x.status < 200 || x.status >= 300) return fail('http ' + x.status);
+      try { ok(JSON.parse(x.responseText)); } catch (e) { fail('bad answer'); }
+    };
+    x.onerror = function () { fail('no network'); };
+    x.ontimeout = function () { fail('timeout'); };
+    x.send(body);
+  }
   function get(url, ok, fail) {
     var x = new XMLHttpRequest();
     x.open('GET', url, true);
@@ -515,6 +534,113 @@
   try { saved = JSON.parse(host.load('saved') || '{}') || {}; } catch (e) { saved = {}; }
   if (!saved.favs) saved.favs = [];
   if (!saved.recents) saved.recents = [];
+  if (!saved.roadNotes) saved.roadNotes = [];
+  if (!saved.learn) saved.learn = {};
+
+  // ---------------------------------------------------------------- the driver's own knowledge of the roads
+  // Changes the map does not know yet, told to the co-pilot on the spot: a new U-turn, a closed stretch, a lane to keep to.
+  // A U-turn is used to cut short any route that goes past it and comes back the other way; a closure is kept out of
+  // routes for three weeks; every note is spoken a little before the car reaches it.
+  var NOTE_DAYS = { closed: 21 };
+  function roadNotes() {
+    var out = [], now = Date.now();
+    for (var i = 0; i < saved.roadNotes.length; i++) { var n = saved.roadNotes[i], d = NOTE_DAYS[n.kind]; if (!d || now - n.t < d * 86400000) out.push(n); }
+    return out;
+  }
+  function notesOf(kind) { var all = roadNotes(), out = []; for (var i = 0; i < all.length; i++) if (all[i].kind === kind) out.push(all[i]); return out; }
+  function turnGap(a, b) { var d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; }
+  function headingOf(a, b) { var k = Math.PI / 180, y = Math.sin((b[1] - a[1]) * k) * Math.cos(b[0] * k), x = Math.cos(a[0] * k) * Math.sin(b[0] * k) - Math.sin(a[0] * k) * Math.cos(b[0] * k) * Math.cos((b[1] - a[1]) * k); return (Math.atan2(y, x) / k + 360) % 360; }
+  /** How far a point is from the segment a-b, in metres, and where along it (0..1). */
+  function nearSeg(p, a, b) {
+    var cos = Math.cos(p[0] * Math.PI / 180), bx = (b[1] - a[1]) * cos, by = b[0] - a[0], px = (p[1] - a[1]) * cos, py = p[0] - a[0], len = bx * bx + by * by;
+    var t = len ? Math.max(0, Math.min(1, (px * bx + py * by) / len)) : 0;
+    return { d: metres(p, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]), t: t };
+  }
+  /** Cut out the stretch where a route goes past a U-turn the driver knows and comes back the other way. */
+  function shortcut(r) {
+    var turns = notesOf('uturn');
+    if (!turns.length || r.pts.length < 4) return;
+    var cum = [0], i, e;
+    for (i = 1; i < r.pts.length; i++) cum[i] = cum[i - 1] + metres(r.pts[i - 1], r.pts[i]);
+    var k = r.dist > 0 ? cum[cum.length - 1] / r.dist : 1;
+    var pointAt = function (m) { for (var q = 0; q < cum.length; q++) if (cum[q] >= m) return q; return cum.length - 1; };
+    for (e = 0; e < r.steps.length; e++) if (r.steps[e].point == null) r.steps[e].point = pointAt(r.steps[e].at * k);
+    if (!r.endPts) { r.endPts = []; for (e = 0; e < r.ends.length; e++) r.endPts.push(pointAt(r.ends[e] * k)); }
+    for (var t = 0; t < turns.length; t++) {
+      var u = turns[t], first = -1, back = -1;
+      for (i = 0; i + 1 < r.pts.length; i++) {
+        if (nearSeg(u.at, r.pts[i], r.pts[i + 1]).d > 45) continue;
+        var h = headingOf(r.pts[i], r.pts[i + 1]);
+        if (first < 0) { first = i; u.h0 = h; continue; }
+        if (turnGap(h, u.h0) > 120) back = i;                  // passing the same spot again, the other way
+      }
+      if (first < 0 || back < 0) continue;
+      var cut = cum[back + 1] - cum[first], keep = metres(r.pts[first], u.at) + metres(u.at, r.pts[back + 1]);
+      if (cut - keep < 250) continue;                          // not worth it
+      var blocked = false;
+      for (e = 0; e + 1 < r.endPts.length; e++) if (r.endPts[e] > first && r.endPts[e] <= back) blocked = true;    // a stop lies on the stretch
+      if (blocked) continue;
+      var map = function (q) { return q <= first ? q : q >= back + 1 ? q - (back + 1) + first + 2 : -1; };
+      var steps = [], added = false;
+      for (e = 0; e < r.steps.length; e++) {
+        var st = r.steps[e], q = map(st.point);
+        if (!added && (q < 0 || q > first + 1)) { steps.push({ text: 'กลับรถ ตรงจุดที่คุณบันทึกไว้', kind: 'uturn', point: first + 1, at: 0 }); added = true; }
+        if (q >= 0) { st.point = q; steps.push(st); }
+      }
+      if (!added) steps.push({ text: 'กลับรถ ตรงจุดที่คุณบันทึกไว้', kind: 'uturn', point: first + 1, at: 0 });
+      var remap = function (list) { var out = []; for (var w = 0; list && w < list.length; w++) { var a = map(list[w].a), b = map(list[w].b); if (a >= 0 && b >= 0) { list[w].a = a; list[w].b = b; out.push(list[w]); } } return out; };
+      r.jams = remap(r.jams); r.fast = remap(r.fast);
+      for (e = 0; e < r.endPts.length; e++) r.endPts[e] = map(r.endPts[e]);
+      var gone = cut - keep, whole = cum[cum.length - 1];
+      r.dur = Math.max(60, r.dur - r.dur * gone / Math.max(1, whole));
+      r.dist = Math.max(1, r.dist - gone / k);
+      r.pts = r.pts.slice(0, first + 1).concat([[u.at[0], u.at[1]]], r.pts.slice(back + 1));
+      r.steps = steps; r.shortcuts = (r.shortcuts || 0) + 1;
+      cum = [0];
+      for (i = 1; i < r.pts.length; i++) cum[i] = cum[i - 1] + metres(r.pts[i - 1], r.pts[i]);
+      k = r.dist > 0 ? cum[cum.length - 1] / r.dist : 1;
+    }
+  }
+  /** Where along a route each note lies, for a word before the car gets there. Only notes facing the way the route goes. */
+  function notesAlong(r) {
+    var all = roadNotes(), out = [];
+    for (var n = 0; n < all.length; n++) {
+      var u = all[n];
+      if (u.kind === 'uturn' && r.shortcuts) continue;        // already a turn of the route
+      for (var i = 0; i + 1 < r.pts.length; i++) {
+        var p = nearSeg(u.at, r.pts[i], r.pts[i + 1]);
+        if (p.d > 40) continue;
+        if (u.dir >= 0 && turnGap(headingOf(r.pts[i], r.pts[i + 1]), u.dir) > 60) continue;
+        out.push({ at: r.cum[i] + (r.cum[i + 1] - r.cum[i]) * p.t, note: u, said: false });
+        break;
+      }
+    }
+    return out;
+  }
+  function noteWords(u) {
+    if (u.text) return u.text;
+    return u.kind === 'uturn' ? 'มีจุดกลับรถที่คุณบันทึกไว้' : u.kind === 'closed' ? 'ทางปิดที่คุณบันทึกไว้' : 'จุดที่คุณบันทึกไว้';
+  }
+
+  // ---------------------------------------------------------------- learning how long the driver's own trips really take
+  function learnKey(at) { return at[0].toFixed(3) + ',' + at[1].toFixed(3); }
+  /** The factor by which past trips to this place ran long or short of the map's estimate; 1 when not known. */
+  function learnFor(at) {
+    var l = saved.learn[learnKey(at)];
+    if (!l || !l.n) return 1;
+    return 1 + (Math.max(0.75, Math.min(1.4, l.f)) - 1) * Math.min(1, l.n / 3);      // trusted more with each trip
+  }
+  function learnTrip(r) {
+    if (!r.began || !r.planned || r.planned < 300 || r.stops.length !== 1) return;
+    var ratio = (Date.now() - r.began) / 1000 / r.planned;
+    if (ratio < 0.5 || ratio > 2.5) return;                   // a long stop on the way, or a short cut: says nothing about the road
+    var k = learnKey(r.to), l = saved.learn[k] || { f: 1, n: 0 };
+    l.f = l.n ? l.f * 0.7 + ratio * 0.3 : ratio; l.n = Math.min(20, l.n + 1); l.t = Date.now();
+    saved.learn[k] = l;
+    var keys = []; for (var x in saved.learn) keys.push(x);
+    if (keys.length > 30) { keys.sort(function (a, b) { return saved.learn[a].t - saved.learn[b].t; }); delete saved.learn[keys[0]]; }
+    keep();
+  }
   var keepTimer = null;
   function keep() { try { host.save('saved', JSON.stringify(saved)); } catch (e) { } }
   function keepSoon() { if (!keepTimer) keepTimer = setTimeout(function () { keepTimer = null; keep(); }, 30000); }
@@ -562,8 +688,11 @@
       return out;
     };
     var finish = function (list) {
+      var lf = learnFor(via[via.length - 1].at);
       for (var n = 0; n < list.length; n++) {
         var r = list[n];
+        shortcut(r);
+        r.raw = r.dur; r.dur = r.dur * lf; r.learned = lf;
         r.cum = [0];
         for (var i = 1; i < r.pts.length; i++) r.cum[i] = r.cum[i - 1] + metres(r.pts[i - 1], r.pts[i]);
         // The service's own distances and ours differ by a fraction of a percent, which over a long trip becomes hundreds of
@@ -630,7 +759,8 @@
     if (!key) return osrm(!!saved.noToll);
     var tomtom = function (lanes) {
       used('calls');
-      get(T + '/routing/1/calculateRoute/' + from[0] + ',' + from[1] + chain(':', false) + '/json?key=' + key + '&traffic=true&travelMode=car&instructionsType=text&language=th-TH&sectionType=tollRoad&sectionType=traffic&sectionType=motorway'
+      var avoid = closedBody();
+      (avoid && !noAvoid ? function (u, ok, no) { post(u, avoid, ok, function () { noAvoid = true; get(u, ok, no); }); } : get)(T + '/routing/1/calculateRoute/' + from[0] + ',' + from[1] + chain(':', false) + '/json?key=' + key + '&traffic=true&travelMode=car&instructionsType=text&language=th-TH&sectionType=tollRoad&sectionType=traffic&sectionType=motorway'
           + (lanes ? '&sectionType=lanes' : '') + (choices ? '&maxAlternatives=2' : '') + (saved.noToll ? '&avoid=tollRoads' : '') + (mainFirst() ? '&avoid=unpavedRoads' : ''), function (j) {
         var list = [], rs = j.routes || [];
         for (var n = 0; n < rs.length; n++) {
@@ -716,6 +846,12 @@
       o.jams = [];
       for (i = 0; i < js.length && o.jams.length < 4; i++) if (js[i].to > gone) o.jams.push({ inKm: Math.max(0, Math.round((js[i].from - gone) / 100) / 10), km: Math.round(js[i].len / 100) / 10, delayMin: Math.round(js[i].delay / 60), heavy: js[i].m >= 3 });
     }
+    var rn = roadNotes(), near = [];
+    for (n = 0; n < rn.length; n++) near.push({ kind: rn[n].kind, text: rn[n].text, km: here ? Math.round(metres(here, rn[n].at) / 100) / 10 : null });
+    near.sort(function (a, b) { return a.km - b.km; });
+    o.roadNotes = near.slice(0, 5); o.roadNotesAll = rn.length;
+    if (route && route.learned && route.learned !== 1) o.learnedPct = Math.round((route.learned - 1) * 100);
+    if (route && route.shortcuts) o.shortcuts = route.shortcuts;
     try { host.trip(JSON.stringify(o)); } catch (e) { }
   }
 
@@ -758,7 +894,9 @@
 
   /** how = 'again': re-planned after leaving the route. 'resume': carried over from before the engine was switched off. 'pick': another of the offered ways. */
   function start(r, stops, how, all) {
-    var last = stops[stops.length - 1];
+    var last = stops[stops.length - 1], before = route;
+    if ((how === 'again' || how === 'pick') && before && before.began) { r.began = before.began; r.planned = how === 'pick' ? r.raw : before.planned; }
+    else if (how !== 'resume') { r.began = Date.now(); r.planned = r.raw; }
     route = r; route.stops = stops; route.name = last.name; route.to = last.at;
     if (all) route.all = all;
     at = 0; along = 0; off = 0;
@@ -781,6 +919,7 @@
     else if (how === 'pick') speak('ใช้เส้นทางนี้ ระยะทาง ' + farWords(r.dist) + ' ใช้เวลาประมาณ ' + lasting(r.dur));
     else speak((stops.length > 1 ? 'เริ่มนำทาง แวะ ' + stops[0].name + ' แล้วไป ' : 'เริ่มนำทางไป ') + last.name + ' ระยะทาง ' + farWords(r.dist) + ' ใช้เวลาประมาณ ' + lasting(r.dur)
       + (r.toll ? ' เส้นทางนี้มีค่าผ่านทาง' : ''));
+    r.notes = notesAlong(r);
     cameras(r);
     jamsDrawn = Date.now(); showJams(r, 0);
     leftNow = r.dist; nextNow = null;
@@ -954,7 +1093,7 @@
       plan(route.stops, null, null, 'again');
       return;
     }
-    if (left < 40 || metres(here, route.to) < 60) { clear(false); say('ถึงจุดหมายแล้ว', 10); speak('ถึงจุดหมายแล้ว'); return; }
+    if (left < 40 || metres(here, route.to) < 60) { learnTrip(route); clear(false); say('ถึงจุดหมายแล้ว', 10); speak('ถึงจุดหมายแล้ว'); return; }
     // a stop is reached when the car comes to the point on the route nearest to it; it then drops off the list and the way carries on
     while (route.stops.length > 1 && route.ends && route.ends.length > 1 && gone > route.ends[0] - 45) { speak('ถึงจุดแวะ ' + route.stops[0].name + ' แล้ว'); route.stops = route.stops.slice(1); route.ends = route.ends.slice(1); view.pins(route.stops); saved.trip = { stops: route.stops, t: Date.now() }; keep(); }
     $('tripName').textContent = route.stops.length > 1
@@ -975,6 +1114,10 @@
     showLanes(next.lanes, next.at - gone);
     announce(next, next.at - gone);
     watchCameras(gone);
+    for (var nn = 0; route.notes && nn < route.notes.length; nn++) {
+      var ahead = route.notes[nn].at - gone;
+      if (!route.notes[nn].said && ahead > 0 && ahead < Math.max(400, kmh * 12)) { route.notes[nn].said = true; speak('อีก ' + farWords(ahead) + ' ' + noteWords(route.notes[nn].note)); }
+    }
     watchJams(gone);
   }
 
@@ -1283,6 +1426,30 @@
       keep(); tell(true);
       host.result(JSON.stringify({ ok: true, was: was }));
     },
+    /** Note a change of the road at the car's present place. kind: uturn, closed, lane, other. text: what to say before it. */
+    noteRoad: function (kind, text) {
+      if (!here) return host.result(JSON.stringify({ ok: false, why: 'no gps' }));
+      kind = { uturn: 1, closed: 1, lane: 1, other: 1 }[kind] ? kind : 'other';
+      saved.roadNotes.unshift({ at: [here[0], here[1]], dir: kmh > 5 ? Math.round(bearing) : -1, kind: kind, text: String(text || '').slice(0, 80), t: Date.now() });
+      saved.roadNotes = saved.roadNotes.slice(0, 40);
+      keep(); tell(true);
+      var again = !!route && !preview && (kind === 'uturn' || kind === 'closed');
+      say(kind === 'uturn' ? 'บันทึกจุดกลับรถแล้ว' : kind === 'closed' ? 'บันทึกทางปิดแล้ว' : 'บันทึกแล้ว', 5);
+      host.result(JSON.stringify({ ok: true, kind: kind, rerouting: again, notes: saved.roadNotes.length }));
+      if (again) plan(route.stops, null, null, 'again');
+    },
+    /** Drop road notes: 'near' (within 200 m of the car), 'last', or 'all'. */
+    forgetRoad: function (which) {
+      var keepList = [], gone = 0;
+      for (var i = 0; i < saved.roadNotes.length; i++) {
+        var u = saved.roadNotes[i], drop = which === 'all' || (which === 'last' && i === 0) || (which !== 'all' && which !== 'last' && here && metres(here, u.at) < 200);
+        if (drop) gone++; else keepList.push(u);
+      }
+      saved.roadNotes = keepList; keep(); tell(true);
+      host.result(JSON.stringify({ ok: true, removed: gone, left: keepList.length }));
+    },
+    /** For checking the page on a desktop: the trip and the stored places as they are now. */
+    peek: function () { return { route: route, saved: saved }; },
     dismiss: function () { var was = !!preview; closePreview(); host.result(JSON.stringify({ ok: true, was: was })); },
     note: function (text) { say(text, 20); },
     config: function (k, colour, up, look, shade, voice) {
