@@ -589,7 +589,7 @@
       }
       if (!added) steps.push({ text: 'กลับรถ ตรงจุดที่คุณบันทึกไว้', kind: 'uturn', point: first + 1, at: 0 });
       var remap = function (list) { var out = []; for (var w = 0; list && w < list.length; w++) { var a = map(list[w].a), b = map(list[w].b); if (a >= 0 && b >= 0) { list[w].a = a; list[w].b = b; out.push(list[w]); } } return out; };
-      r.jams = remap(r.jams); r.fast = remap(r.fast);
+      r.jams = remap(r.jams); r.fast = remap(r.fast); r.tolls = remap(r.tolls);
       for (e = 0; e < r.endPts.length; e++) r.endPts[e] = map(r.endPts[e]);
       var gone = cut - keep, whole = cum[cum.length - 1];
       r.dur = Math.max(60, r.dur - r.dur * gone / Math.max(1, whole));
@@ -709,6 +709,8 @@
           if (j.len >= 80) kept.push(j);
         }
         r.jams = kept;
+        r.tollM = 0;
+        for (e = 0; r.tolls && e < r.tolls.length; e++) if (r.cum[r.tolls[e].a] != null && r.cum[r.tolls[e].b] != null) r.tollM += Math.max(0, r.cum[r.tolls[e].b] - r.cum[r.tolls[e].a]);
         // how much of the way is on main roads and how much on rural ones, by distance
         var main = 0, rural = 0, was = null, fs = r.fast || [];
         r.known = false;
@@ -759,19 +761,20 @@
     if (!key) return osrm(!!saved.noToll);
     var tomtom = function (lanes) {
       used('calls');
-      var avoid = closedBody();
-      (avoid && !noAvoid ? function (u, ok, no) { post(u, avoid, ok, function () { noAvoid = true; get(u, ok, no); }); } : get)(T + '/routing/1/calculateRoute/' + from[0] + ',' + from[1] + chain(':', false) + '/json?key=' + key + '&traffic=true&travelMode=car&instructionsType=text&language=th-TH&sectionType=tollRoad&sectionType=traffic&sectionType=motorway'
-          + (lanes ? '&sectionType=lanes' : '') + (choices ? '&maxAlternatives=2' : '') + (saved.noToll ? '&avoid=tollRoads' : '') + (mainFirst() ? '&avoid=unpavedRoads' : ''), function (j) {
+      var url = function (alts, noToll) { return T + '/routing/1/calculateRoute/' + from[0] + ',' + from[1] + chain(':', false) + '/json?key=' + key + '&traffic=true&travelMode=car&instructionsType=text&language=th-TH&sectionType=tollRoad&sectionType=traffic&sectionType=motorway'
+          + (lanes ? '&sectionType=lanes' : '') + (alts ? '&maxAlternatives=2' : '') + (noToll ? '&avoid=tollRoads' : '') + (mainFirst() ? '&avoid=unpavedRoads' : ''); };
+      var ask = function (u, ok, no) { var avoid = closedBody(); if (avoid && !noAvoid) post(u, avoid, ok, function () { noAvoid = true; get(u, ok, no); }); else get(u, ok, no); };
+      var parse = function (j) {
         var list = [], rs = j.routes || [];
         for (var n = 0; n < rs.length; n++) {
-          var rt = rs[n], pts = [], l, i, ins = (rt.guidance || {}).instructions || [], steps = [], secs = rt.sections || [], toll = false, jams = [], fast = [];
+          var rt = rs[n], pts = [], l, i, ins = (rt.guidance || {}).instructions || [], steps = [], secs = rt.sections || [], toll = false, jams = [], fast = [], tolls = [];
           for (l = 0; l < rt.legs.length; l++) for (i = 0; i < rt.legs[l].points.length; i++) pts.push([rt.legs[l].points[i].latitude, rt.legs[l].points[i].longitude]);
           for (i = 0; i < ins.length; i++) steps.push({ text: ins[i].message, at: ins[i].routeOffsetInMeters, kind: tomtomKind(ins[i].maneuver), point: ins[i].pointIndex, road: roadClass(ins[i].roadNumbers, ins[i].street) });
           for (i = 0; i < secs.length; i++) {
             var sec = secs[i], type = String(sec.sectionType || '');
             // a slow stretch: where it starts and ends along the line, how much time it costs, and how bad (2 moderate, 3 and up heavy)
             if (type === 'TRAFFIC' && sec.magnitudeOfDelay >= 2 && String(sec.simpleCategory || 'JAM') === 'JAM') jams.push({ a: sec.startPointIndex, b: sec.endPointIndex, m: sec.magnitudeOfDelay >= 3 ? 3 : 2, delay: sec.delayInSeconds || 0 });
-            if (type.indexOf('TOLL') >= 0) toll = true;
+            if (type.indexOf('TOLL') >= 0) { toll = true; tolls.push({ a: sec.startPointIndex, b: sec.endPointIndex }); }
             if (type.indexOf('TOLL') >= 0 || type === 'MOTORWAY') fast.push({ a: sec.startPointIndex, b: sec.endPointIndex });
             if (type !== 'LANES' || !sec.lanes) continue;
             for (var k = 0; k < steps.length; k++) {      // lane details belong to the first turn at or just after the stretch they cover
@@ -782,10 +785,25 @@
           }
           var ends = [], endPts = [], run = 0, count = 0;
           for (l = 0; l < rt.legs.length; l++) { run += (rt.legs[l].summary || {}).lengthInMeters || 0; ends.push(run); count += rt.legs[l].points.length; endPts.push(count - 1); }
-          list.push({ traffic: true, dist: rt.summary.lengthInMeters, dur: rt.summary.travelTimeInSeconds, pts: pts, steps: steps, ends: ends, endPts: endPts, toll: toll, jams: jams, fast: fast });
+          list.push({ traffic: true, dist: rt.summary.lengthInMeters, dur: rt.summary.travelTimeInSeconds, pts: pts, steps: steps, ends: ends, endPts: endPts, toll: toll, jams: jams, fast: fast, tolls: tolls });
         }
+        return list;
+      };
+      ask(url(choices, !!saved.noToll), function (j) {
+        var list = parse(j), allToll = true;
         if (!list.length) return osrm(!!saved.noToll);
-        finish(list);
+        for (var q = 0; q < list.length; q++) if (!list[q].toll) allToll = false;
+        if (!choices || saved.noToll || !allToll) return finish(list);
+        // every way offered uses toll roads: ask once more for one that keeps off them, so there is always a free one to compare
+        used('calls');
+        ask(url(false, true), function (j2) {
+          var free = parse(j2)[0];
+          if (free && !free.toll) {
+            if (list.length >= 3) { list.sort(function (a, b) { return a.dur - b.dur; }); list.pop(); }
+            list.push(free);
+          }
+          finish(list);
+        }, function () { finish(list); });
       }, function (why) {
         if (lanes && why === 'http 400') { lanesAsk = false; tomtom(false); }      // the lane question was refused: ask again without it, and do not ask it again
         else osrm(!!saved.noToll);                                                  // key refused or allowance spent: fall back to the free router
@@ -1163,7 +1181,7 @@
   var preview = null;                    // { place, list, pick }: the place chosen and the ways there, shown whole on the map until the driver decides
 
   function routeWords(r, n) {
-    return far(r.dist) + (r.toll ? ' · ทางด่วน' : r.known ? ' · ฟรี' : ' · ไม่มีค่าทาง') + (r.known ? ' · ทางหลัก ' + Math.round(r.main * 100) + '%' : '');
+    return far(r.dist) + (r.toll ? ' · ด่วน ' + (r.tollM ? far(r.tollM) : '') : ' · ฟรี') + (r.known ? ' · หลัก ' + Math.round(r.main * 100) + '%' : '');
   }
   /** The point a given share of the way along a route: where its label stands. */
   function pointAlong(r, share) {
@@ -1254,7 +1272,7 @@
   }
   function optionList(list) {
     var out = [];
-    for (var i = 0; i < list.length; i++) out.push({ option: i + 1, minutes: Math.round(list[i].dur / 60), km: Math.round(list[i].dist / 100) / 10, toll: !!list[i].toll, traffic: !!list[i].traffic, fastest: !!list[i].quick, recommended: i === 0,
+    for (var i = 0; i < list.length; i++) out.push({ option: i + 1, minutes: Math.round(list[i].dur / 60), km: Math.round(list[i].dist / 100) / 10, toll: !!list[i].toll, toll_km: list[i].tollM ? Math.round(list[i].tollM / 100) / 10 : 0, traffic: !!list[i].traffic, fastest: !!list[i].quick, recommended: i === 0,
       main_road_percent: list[i].known ? Math.round(list[i].main * 100) : null, rural_road_percent: list[i].known ? Math.round(list[i].rural * 100) : null });
     return out;
   }
