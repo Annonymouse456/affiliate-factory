@@ -57,7 +57,7 @@ public class OverlayService extends Service {
 
     static volatile boolean running;
 
-    private static final int[] LIMITS = {0, 60, 80, 90, 100, 110, 120};     // over-speed warning choices; 0 is off
+    private static final int LIMIT = 120;     // the one over-speed warning; it cannot be changed
     private static final int INK = 0xFFF1F5F6, INK_DIM = 0xFF9FB0B4, BASE = 0xF50B1014, PLATE = 0x1FFFFFFF, GLASS = 0xD90A0F12,
             BLUE = 0xFF3A93FF, SIGN_RED = 0xFFE5483D, LISTEN = 0xFFE5483D, THINK = 0xFFE0A93B, TALK = 0xFF46DBA0;
     /** Colour themes: three colours each, used for the dial, the orb, the borders and the glows. */
@@ -273,7 +273,7 @@ public class OverlayService extends Service {
         super.onCreate();
         running = true;
         prefs = App.prefs(this);
-        limit = prefs.getInt("limit", 0);          // 0: no over-speed warning set
+        limit = LIMIT;                             // the over-speed warning is fixed: the driver asked for 120 only
         ui.postDelayed(new Runnable() { @Override public void run() { watchCameras(); } }, 3000);
         startForeground(1, notice());
         windows = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
@@ -643,12 +643,7 @@ public class OverlayService extends Service {
         hueAt.topMargin = unit;
         settings.addView(hueBar, hueAt);
         voiceKey = option(settings, new Runnable() { @Override public void run() { Assistant.sessionFemale = !Assistant.femaleVoice(OverlayService.this); prefs.edit().putBoolean("aiFemale", Assistant.sessionFemale).apply(); } });
-        warnKey = option(settings, new Runnable() { @Override public void run() {
-            int i = 0;
-            for (int n = 0; n < LIMITS.length; n++) if (LIMITS[n] == limit) i = n;
-            setLimitNow(LIMITS[(i + 1) % LIMITS.length]);
-            manualWay = roadWay;             // keep the hand-set value until the road changes
-        } });
+        warnKey = option(settings, new Runnable() { @Override public void run() { } });
         roadKey = option(settings, new Runnable() { @Override public void run() { flip("roads", true); if (!prefs.getBoolean("roads", true)) { roadName = ""; gauge.setRoad(""); } lookedUpAt = null; } });
         briefKey = option(settings, new Runnable() { @Override public void run() { flip("briefing", false); } });
         bootKey = option(settings, new Runnable() { @Override public void run() { flip("autostart", false); } });
@@ -927,6 +922,7 @@ public class OverlayService extends Service {
     }
 
     private void setLimitNow(int kmh) {
+        kmh = LIMIT;                         // fixed at 120 whatever asks
         limit = kmh;
         gauge.setLimit(kmh);
         if (warnKey != null) labels();
@@ -972,7 +968,7 @@ public class OverlayService extends Service {
         themeKey.setText("ธีมสี:  " + themeName() + "  (แตะเพื่อเปลี่ยน)");
         hueBar.setVisibility(Math.abs(prefs.getInt("theme", 0)) % (THEMES.length + 1) == THEMES.length ? View.VISIBLE : View.GONE);
         voiceKey.setText("เสียง AI:  " + (Assistant.femaleVoice(this) ? "ผู้หญิง" : "ผู้ชาย") + "  (แตะเพื่อเปลี่ยน)");
-        warnKey.setText("เตือนเมื่อเร็วเกิน:  " + (limit > 0 ? limit + " กม./ชม." : "ปิด") + "  (แตะเพื่อเปลี่ยน)");
+        warnKey.setText("เตือนเมื่อเร็วเกิน:  " + LIMIT + " กม./ชม. (ตายตัว)");
         roadKey.setText("ชื่อถนนและป้ายจากแผนที่:  " + (prefs.getBoolean("roads", true) ? "เปิด" : "ปิด"));
         briefKey.setText("AI รายงานเส้นทางเอง (ใช้โควตา):  " + (prefs.getBoolean("briefing", false) ? "เปิด" : "ปิด"));
         bootKey.setText("เปิดเองเมื่อเปิดจอ:  " + (prefs.getBoolean("autostart", false) ? "เปิด" : "ปิด"));
@@ -1381,7 +1377,6 @@ public class OverlayService extends Service {
                 roadWay = r.wayId;
                 roadName = r.name == null ? "" : r.name;
                 gauge.setRoad(roadName);
-                if (limit > 0 && r.limit > 0 && manualWay != r.wayId) setLimitNow(r.limit);      // posted limit known and not overridden by hand on this road
             }
         });
     }
