@@ -84,13 +84,16 @@
   /* the trip being looked over: kept low and narrow in height, so the map above it shows the whole way */
   #pv { position: absolute; left: 10px; right: 10px; bottom: 10px; display: none; z-index: 2500; border-radius: 18px; background: var(--card); color: var(--ink); box-shadow: var(--shade); overflow: hidden; padding: 8px 8px 8px; }
   #pvName { padding: 0 8px 6px; font-size: 19px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #pvList { display: table; width: 100%; table-layout: fixed; border-spacing: 4px 0; }
-  #pvList div { display: table-cell; padding: 6px 8px; border-radius: 12px; border: 2px solid var(--line); font-size: 21px; line-height: 25px; font-weight: bold; color: var(--dim); white-space: nowrap; overflow: hidden; }
+  #pvList { white-space: nowrap; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; }
+  #pvList div { display: inline-block; vertical-align: top; box-sizing: border-box; margin-right: 4px; padding: 6px 8px; border-radius: 12px; border: 2px solid var(--line); font-size: 21px; line-height: 25px; font-weight: bold; color: var(--dim); white-space: nowrap; overflow: hidden; }
   #pvList div small { display: block; font-size: 14px; line-height: 18px; font-weight: normal; overflow: hidden; text-overflow: ellipsis; }
   #pvList div.on { color: var(--good); border-color: #1766ff; background: rgba(23,102,255,.10); }
   #pvKeys { padding: 8px 2px 0; white-space: nowrap; }
   #pvKeys span { display: inline-block; margin: 0 3px; padding: 9px 16px; border-radius: 12px; font-size: 19px; background: var(--line); color: var(--ink); }
   #pvKeys span.go { background: var(--band); color: #fff; font-weight: bold; }
+  #pvKeys span.chk { float: right; background: transparent; border: 2px solid var(--line); padding: 7px 12px; color: var(--dim); }
+  #pvKeys span.chk.on { border-color: #1766ff; color: var(--good); background: rgba(23,102,255,.10); }
+  #pvList .none { width: 100%; color: var(--dim); white-space: normal; }
   body.pv #look, body.pv #mode, body.pv #centre, body.pv #trip, body.pv #turn, body.pv #lanes, body.pv #warn { display: none !important; }
   #opts { position: absolute; left: 10px; top: 10px; right: 10px; bottom: 10px; display: none; z-index: 3000; overflow-y: auto; border-radius: 18px; background: var(--card); color: var(--ink); box-shadow: var(--shade); }
   #opts div { padding: 11px 18px; border-bottom: 1px solid var(--line); font-size: 22px; line-height: 28px; }
@@ -118,7 +121,7 @@
   <div class="key" id="in">+</div>
   <div class="key" id="out">−</div>
 </div>
-<div id="pv"><div id="pvName"></div><div id="pvList"></div><div id="pvKeys"><span id="pvGo" class="go"></span><span id="pvStop">แวะที่นี่ก่อน</span><span id="pvNo">ยกเลิก</span></div></div>
+<div id="pv"><div id="pvName"></div><div id="pvList"></div><div id="pvKeys"><span id="pvGo" class="go"></span><span id="pvStop">แวะที่นี่ก่อน</span><span id="pvNo">ยกเลิก</span><span id="pvFree" class="chk"></span><span id="pvToll" class="chk"></span></div></div>
 <div id="lanes"></div>
 <div id="warn"></div>
 <div id="opts"></div>
@@ -762,7 +765,7 @@
     var tomtom = function (lanes) {
       used('calls');
       var url = function (alts, noToll) { return T + '/routing/1/calculateRoute/' + from[0] + ',' + from[1] + chain(':', false) + '/json?key=' + key + '&traffic=true&travelMode=car&instructionsType=text&language=th-TH&sectionType=tollRoad&sectionType=traffic&sectionType=motorway'
-          + (lanes ? '&sectionType=lanes' : '') + (alts ? '&maxAlternatives=2' : '') + (noToll ? '&avoid=tollRoads' : '') + (mainFirst() ? '&avoid=unpavedRoads' : ''); };
+          + (lanes ? '&sectionType=lanes' : '') + (alts ? '&maxAlternatives=4' : '') + (noToll ? '&avoid=tollRoads' : '') + (mainFirst() ? '&avoid=unpavedRoads' : ''); };
       var ask = function (u, ok, no) { var avoid = closedBody(); if (avoid && !noAvoid) post(u, avoid, ok, function () { noAvoid = true; get(u, ok, no); }); else get(u, ok, no); };
       var parse = function (j) {
         var list = [], rs = j.routes || [];
@@ -789,21 +792,23 @@
         }
         return list;
       };
+      // put two lists together, leaving out a way that is all but the same as one already there; at most six
+      var merge = function (a, b) {
+        var out = a.slice();
+        for (var x = 0; x < b.length && out.length < 6; x++) {
+          var same = false;
+          for (var y = 0; y < out.length; y++) if (Math.abs(out[y].dist - b[x].dist) < out[y].dist * 0.01 && Math.abs(out[y].dur - b[x].dur) < out[y].dur * 0.02 && out[y].toll === b[x].toll) same = true;
+          if (!same) out.push(b[x]);
+        }
+        return out;
+      };
       ask(url(choices, !!saved.noToll), function (j) {
-        var list = parse(j), allToll = true;
+        var list = parse(j);
         if (!list.length) return osrm(!!saved.noToll);
-        for (var q = 0; q < list.length; q++) if (!list[q].toll) allToll = false;
-        if (!choices || saved.noToll || !allToll) return finish(list);
-        // every way offered uses toll roads: ask once more for one that keeps off them, so there is always a free one to compare
+        if (!choices || saved.noToll) return finish(list);
+        // always ask once more for ways that keep off toll roads, so both kinds can be compared on the card
         used('calls');
-        ask(url(false, true), function (j2) {
-          var free = parse(j2)[0];
-          if (free && !free.toll) {
-            if (list.length >= 3) { list.sort(function (a, b) { return a.dur - b.dur; }); list.pop(); }
-            list.push(free);
-          }
-          finish(list);
-        }, function () { finish(list); });
+        ask(url(true, true), function (j2) { finish(merge(list, parse(j2))); }, function () { finish(list); });
       }, function (why) {
         if (lanes && why === 'http 400') { lanesAsk = false; tomtom(false); }      // the lane question was refused: ask again without it, and do not ask it again
         else osrm(!!saved.noToll);                                                  // key refused or allowance spent: fall back to the free router
@@ -1194,23 +1199,30 @@
   }
   function pickWay(n) { if (preview && n !== preview.pick) { preview.pick = n; drawPreview(true); } }
   function drawPreview(keepView) {
-    var p = preview, others = [], which = [], all = [here], tags = [], SHARE = [0.5, 0.36, 0.64];      // labels at different points along, so they do not sit on each other
+    var p = preview, others = [], which = [], all = [here], tags = [], SHARE = [0.5, 0.36, 0.64, 0.28, 0.72, 0.44];      // labels at different points along, so they do not sit on each other
     for (var i = 0; i < p.list.length; i++) {
       if (i !== p.pick) { others.push(p.list[i].pts); which.push(i); }
-      all = all.concat(p.list[i].pts);
-      (function (n) { tags.push({ at: pointAlong(p.list[n], SHARE[n % 3]), text: lasting(p.list[n].dur), on: n === p.pick, tap: function () { pickWay(n); } }); })(i);
+      (function (n) { tags.push({ at: pointAlong(p.list[n], SHARE[n % 6]), text: lasting(p.list[n].dur), on: n === p.pick, tap: function () { pickWay(n); } }); })(i);
     }
+    for (i = 0; i < p.all.length; i++) all = all.concat(p.all[i].pts);
     view.alts(others, function (k) { pickWay(which[k]); });
-    view.route(p.list[p.pick].pts);
+    view.route(p.list.length ? p.list[p.pick].pts : null);
     view.gone([]);
     view.pins([p.place]);
     view.tags(tags);
-    showJams(p.list[p.pick], 0);
-    var box = $('pvList');
+    showJams(p.list.length ? p.list[p.pick] : null, 0);
+    var box = $('pvList'), wide = p.list.length <= 3 ? 'calc(' + (100 / Math.max(1, p.list.length)) + '% - 4px)' : 'calc(23% - 4px)';      // three fill the card; more scroll sideways
     box.innerHTML = '';
+    if (!p.list.length) {
+      var none = document.createElement('div');
+      none.className = 'none';
+      none.appendChild(document.createTextNode(saved.pvFree === false ? 'ไม่มีเส้นทางที่ขึ้นทางด่วน' : 'ไม่มีเส้นทางที่ไม่ขึ้นทางด่วน'));
+      box.appendChild(none);
+    }
     for (i = 0; i < p.list.length; i++) (function (r, n) {
       var d = document.createElement('div');
       d.className = n === p.pick ? 'on' : '';
+      d.style.width = wide;
       d.appendChild(document.createTextNode(lasting(r.dur)));
       var sm = document.createElement('small');
       sm.appendChild(document.createTextNode(routeWords(r, n)));
@@ -1218,7 +1230,12 @@
       d.onclick = function () { pickWay(n); };
       box.appendChild(d);
     })(p.list[i], i);
-    $('pvName').textContent = p.place.name + (p.list[0].traffic ? '   (เวลาคิดรถติดแล้ว)' : '');
+    $('pvToll').textContent = (saved.pvToll !== false ? '☑ ' : '☐ ') + 'ทางด่วน';
+    $('pvToll').className = 'chk' + (saved.pvToll !== false ? ' on' : '');
+    $('pvFree').textContent = (saved.pvFree !== false ? '☑ ' : '☐ ') + 'ไม่ขึ้นทางด่วน';
+    $('pvFree').className = 'chk' + (saved.pvFree !== false ? ' on' : '');
+    $('pvGo').style.visibility = p.list.length ? '' : 'hidden';
+    $('pvName').textContent = p.place.name + (p.all[0].traffic ? '   (เวลาคิดรถติดแล้ว)' : '');
     $('pvGo').textContent = route ? 'ไปที่นี่แทน' : 'เริ่มนำทาง';
     $('pvStop').style.display = route ? '' : 'none';
     $('pv').style.display = 'block';
@@ -1226,7 +1243,26 @@
     if (!keepView) view.fit(all, $('pv').offsetHeight + 24);                                // choosing another way must not undo the driver's own zooming and dragging
   }
   /** Find the ways to a place and lay them out on the map, without starting. then(preview) when shown; fail(why) otherwise. */
-  function openPreview(place, then, fail) {
+  /** Which kinds of way the card shows: toll ways, free ways, or both (the ticks). Keeps the order, so the first is still the best. */
+  function sift(p, mode) {
+    if (mode === 'toll') { saved.pvToll = true; saved.pvFree = false; }
+    else if (mode === 'free') { saved.pvToll = false; saved.pvFree = true; }
+    else if (mode === 'any') { saved.pvToll = true; saved.pvFree = true; }
+    if (mode) keep();
+    var t = saved.pvToll !== false, f = saved.pvFree !== false, out = [];
+    for (var i = 0; i < p.all.length; i++) if (p.all[i].toll ? t : f) out.push(p.all[i]);
+    p.list = out;
+    p.pick = 0;
+  }
+  function tick(which) {
+    if (!preview) return;
+    if (which === 'toll') saved.pvToll = saved.pvToll === false; else saved.pvFree = saved.pvFree === false;
+    if (saved.pvToll === false && saved.pvFree === false) { if (which === 'toll') saved.pvFree = true; else saved.pvToll = true; }      // one kind always stays on
+    keep();
+    sift(preview);
+    drawPreview(true);
+  }
+  function openPreview(place, then, fail, mode) {
     if (!here) { say('ยังไม่มีสัญญาณ GPS จึงหาเส้นทางไม่ได้', 8); if (fail) fail('no gps'); return; }
     say('กำลังหาเส้นทาง…', 0);
     var mine = ++planNo;
@@ -1235,7 +1271,8 @@
       if (mine !== planNo) return;
       planning = false;
       say('', 0);
-      preview = { place: place, list: all, pick: 0 };
+      preview = { place: place, all: all, list: all, pick: 0 };
+      sift(preview, mode);
       follow = false;
       clearTimeout(freeTimer);
       $('centre').style.display = 'none';
@@ -1264,7 +1301,7 @@
   /** Start from what is being looked over: the chosen way as the new trip, or the place as a stop on the trip under way. */
   function beginPreview(asStop, then) {
     var p = preview;
-    if (!p) return;
+    if (!p || !p.list.length) return;
     var place = p.place, chosen = p.list[p.pick], all = p.list, stops = route && asStop ? [place].concat(route.stops) : null;
     closePreview();
     if (stops) plan(stops, function (r) { refollow(); if (then) then(r, true); }, function () { say('หาเส้นทางไม่ได้ ตรวจอินเทอร์เน็ตของจอรถ', 8); });
@@ -1323,6 +1360,8 @@
   $('pvGo').onclick = function () { beginPreview(false); };
   $('pvStop').onclick = function () { beginPreview(true); };
   $('pvNo').onclick = closePreview;
+  $('pvToll').onclick = function () { tick('toll'); };
+  $('pvFree').onclick = function () { tick('free'); };
 
   // ---------------------------------------------------------------- the trip's options: other ways, toll roads, stops, saving the place
 
@@ -1404,16 +1443,16 @@
       }, function (why) { host.result(JSON.stringify({ ok: false, why: why })); });
     },
     /** Lay the ways to a place out on the map without starting, and say what they are. */
-    preview: function (query) {
+    preview: function (query, roads) {
       if (!here) return host.result(JSON.stringify({ ok: false, why: 'no gps' }));
       resolve(query, function (place) {
-        openPreview(place, function (p) { host.result(JSON.stringify({ ok: true, name: place.name, routes: optionList(p.list), guiding: !!route, current: route ? route.name : '' })); },
-          function (why) { host.result(JSON.stringify({ ok: false, why: 'route: ' + why, name: place.name })); });
+        openPreview(place, function (p) { host.result(JSON.stringify({ ok: true, name: place.name, routes: optionList(p.list), hidden: p.all.length - p.list.length, guiding: !!route, current: route ? route.name : '' })); },
+          function (why) { host.result(JSON.stringify({ ok: false, why: 'route: ' + why, name: place.name })); }, roads);
       }, function (why) { host.result(JSON.stringify({ ok: false, why: 'place: ' + why })); });
     },
     /** Start from what is being looked over. option: 1, 2 or 3. asStop: keep the present trip and call at this place first. */
     begin: function (option, asStop) {
-      if (!preview) return host.result(JSON.stringify({ ok: false, why: 'nothing is being previewed' }));
+      if (!preview || !preview.list.length) return host.result(JSON.stringify({ ok: false, why: 'nothing is being previewed' }));
       if (option >= 1 && option <= preview.list.length) preview.pick = option - 1;
       var name = preview.place.name;
       beginPreview(!!asStop, function (r, stop) {
