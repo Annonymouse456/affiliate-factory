@@ -445,7 +445,7 @@ final class Assistant {
         if ("find_places".equals(name) || "preview_route".equals(name) || "start_navigation".equals(name) || "close_preview".equals(name)) {
             if (c == null) return "The display overlay is not running.";
             String script = "find_places".equals(name) ? "car.search(" + JSONObject.quote(input.optString("query").trim()) + ")"
-                    : "preview_route".equals(name) ? "car.preview(" + JSONObject.quote(input.optString("destination").trim()) + ")"
+                    : "preview_route".equals(name) ? "car.preview(" + JSONObject.quote(input.optString("destination").trim()) + "," + JSONObject.quote(input.optString("roads").trim()) + ")"
                     : "start_navigation".equals(name) ? "car.begin(" + input.optInt("option", 0) + "," + (input.optBoolean("as_stop") ? "true" : "false") + ")"
                     : "car.dismiss()";
             String answer = c.mapCall(script);
