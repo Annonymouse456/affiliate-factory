@@ -68,6 +68,7 @@
   #say { position: absolute; left: 10px; top: 10px; display: none; padding: 8px 16px; border-radius: 16px; font-size: 19px;
     background: var(--card); color: var(--ink); box-shadow: var(--shade); max-width: 80%; }
   .tagAt { width: 0; height: 0; }
+  .upright { position: absolute; left: 0; top: 0; width: 0; height: 0; transition: transform .6s linear; -webkit-transition: -webkit-transform .6s linear; }      /* turned back against the map, so labels always read level */
   .tag { position: absolute; left: -14px; top: 0; -webkit-transform: translate(-100%, -50%); transform: translate(-100%, -50%);      /* to the left of the line; slow-traffic labels stand to its right */ white-space: nowrap; padding: 4px 10px; border-radius: 12px;
     font-size: 17px; font-weight: bold; background: #fff; color: #4a5361; border: 2px solid #7d8796; box-shadow: 0 1px 5px rgba(0,0,0,.4); }
   .tag.on { background: #1766ff; color: #fff; border-color: #fff; }
@@ -239,11 +240,15 @@
       else { spin.width = s + 'px'; spin.height = s + 'px'; spin.marginLeft = -s / 2 + 'px'; spin.marginTop = -s / 2 + 'px'; }
       map.invalidateSize(false);
     }
+    var uprightCss = document.createElement('style'), uprightNow = '';
+    document.head.appendChild(uprightCss);
     function turn() {
       var want = headingUp && follow && !plain ? -bearing : 0, d = ((want - turned) % 360 + 540) % 360 - 180;
       turned += d;
       var t = 'rotate(' + turned.toFixed(1) + 'deg)';
       $('spin').style.webkitTransform = t; $('spin').style.transform = t;
+      var back = 'rotate(' + (-turned).toFixed(1) + 'deg)';
+      if (back !== uprightNow) { uprightNow = back; uprightCss.textContent = '.upright{-webkit-transform:' + back + ';transform:' + back + '}'; }
       var a = $('arrow');
       if (a) { var r = 'rotate(' + bearing.toFixed(1) + 'deg)'; a.style.webkitTransform = r; a.style.transform = r; }
     }
@@ -311,7 +316,7 @@
           var el = document.createElement('div');
           el.className = 'jam m' + list[i].m;
           el.appendChild(document.createTextNode(list[i].text));
-          jamTagsNow.push(L.marker(list[i].at, { interactive: false, zIndexOffset: 700, icon: L.divIcon({ className: 'tagAt', iconSize: null, html: el.outerHTML }) }).addTo(map));
+          jamTagsNow.push(L.marker(list[i].at, { interactive: false, zIndexOffset: 700, icon: L.divIcon({ className: 'tagAt', iconSize: null, html: '<div class="upright">' + el.outerHTML + '</div>' }) }).addTo(map));
         }
       },
       /** How many screen pixels apart two places are at the present zoom. */
@@ -324,7 +329,7 @@
           var el = document.createElement('div');
           el.className = 'tag' + (t.on ? ' on' : '');
           el.appendChild(document.createTextNode(t.text));
-          var m = L.marker(t.at, { interactive: !!t.tap, zIndexOffset: t.on ? 900 : 800, icon: L.divIcon({ className: 'tagAt', iconSize: null, html: el.outerHTML }) }).addTo(map);
+          var m = L.marker(t.at, { interactive: !!t.tap, zIndexOffset: t.on ? 900 : 800, icon: L.divIcon({ className: 'tagAt', iconSize: null, html: '<div class="upright">' + el.outerHTML + '</div>' }) }).addTo(map);
           if (t.tap) m.on('click', t.tap);
           tagsNow.push(m);
         })(list[i]);
