@@ -496,10 +496,7 @@ final class Assistant {
         if ("open_app".equals(name)) return openApp(input.optString("name").trim());
         if (c == null) return "The display overlay is not running, so this cannot be done right now.";
         if ("set_speed_limit".equals(name)) {
-            int kmh = input.optInt("kmh", -1);
-            if (kmh < 20 || kmh > 130) return "Not set: the limit must be between 20 and 130 km/h.";
-            c.setLimit(kmh);
-            return "The over-speed warning is now set at " + kmh + " km/h.";
+            return "Not changed: the over-speed warning is fixed at 120 km/h by the driver's choice and cannot be set to anything else.";
         }
         if ("set_path_overlay".equals(name)) {
             c.setPath(input.optBoolean("visible", true));
